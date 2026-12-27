@@ -1,10 +1,12 @@
 {
-    "eslint.format.enable": true,
-    "editor.formatOnSave": true,
-    "files.eol": "\n",
-    "eslint.alwaysShowStatus": true,
-    "prettier.requireConfig": true,
-    "[javascript]": {
-        "editor.defaultFormatter": "dbaeumer.vscode-eslint"
-    }
+  "eslint.format.enable": true,
+  "editor.formatOnSave": true,
+  "files.eol": "\n",
+  "eslint.alwaysShowStatus": true,
+  "[javascript]": {
+    "editor.defaultFormatter": "dbaeumer.vscode-eslint"
+  },
+  "[typescript]": {
+    "editor.defaultFormatter": "dbaeumer.vscode-eslint"
+  }
 }

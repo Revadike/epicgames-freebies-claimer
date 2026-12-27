@@ -1,63 +1,80 @@
 {
-    "name": "epicgames-freebies-claimer",
-    "version": "1.5.8",
-    "description": "Claim free game promotions from the Epic Game Store",
-    "author": {
-        "name": "Revadike",
-        "email": "revadike@outlook.com",
-        "url": "https://revadike.com"
+  "name": "epicgames-freebies-claimer",
+  "version": "2.0.0",
+  "description": "Claim free game promotions from the Epic Game Store",
+  "author": {
+    "name": "Revadike",
+    "email": "revadike@outlook.com",
+    "url": "https://revadike.com"
+  },
+  "contributors": [
+    "davispuh",
+    "drosoCode",
+    "ffuubarbuzz",
+    "jackblk",
+    "JourneyOver",
+    "lingsamuel",
+    "lupohan44",
+    "MusTangLee",
+    "wzxjohn",
+    "zaevi",
+    "WiLuX-Source"
+  ],
+  "funding": [
+    {
+      "type": "patreon",
+      "url": "https://patreon.com/Revadike"
     },
-    "contributors": [
-        "davispuh",
-        "drosoCode",
-        "ffuubarbuzz",
-        "jackblk",
-        "JourneyOver",
-        "lingsamuel",
-        "lupohan44",
-        "MusTangLee",
-        "wzxjohn",
-        "zaevi"
-    ],
-    "funding": [
-        {
-            "type": "patreon",
-            "url": "https://patreon.com/Revadike"
-        },
-        {
-            "type": "steam",
-            "url": "https://steamcommunity.com/tradeoffer/new/?partner=82699538&token=V7DQVtra"
-        },
-        {
-            "type": "paypal",
-            "url": "https://www.paypal.me/Revadike"
-        }
-    ],
-    "main": "claimer.js",
-    "scripts": {
-        "test": "mocha",
-        "start": "node claimer.js"
+    {
+      "type": "steam",
+      "url": "https://steamcommunity.com/tradeoffer/new/?partner=82699538&token=V7DQVtra"
     },
-    "license": "MIT",
-    "repository": {
-        "type": "git",
-        "url": "git+https://github.com/revadike/epicgames-freebies-claimer.git"
-    },
-    "bugs": {
-        "url": "https://github.com/revadike/epicgames-freebies-claimer/issues"
-    },
-    "homepage": "https://github.com/revadike/epicgames-freebies-claimer",
-    "url": "https://github.com/revadike/epicgames-freebies-claimer",
-    "devDependencies": {
-        "@babel/core": "latest",
-        "@babel/eslint-parser": "latest",
-        "chai": "*",
-        "eslint": "latest",
-        "mocha": "*"
-    },
-    "dependencies": {
-        "colors": "1.4.0",
-        "epicgames-client": "Revadike/node-epicgames-client#develop",
-        "tracer": "^1.0.3"
+    {
+      "type": "github",
+      "url": "https://github.com/sponsors/revadike"
     }
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/revadike/epicgames-freebies-claimer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/revadike/epicgames-freebies-claimer/issues"
+  },
+  "homepage": "https://github.com/revadike/epicgames-freebies-claimer",
+  "url": "https://github.com/revadike/epicgames-freebies-claimer",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "bin": {
+    "epicgames-freebies-claimer": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "dev": "node --watch src/cli.ts",
+    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true });\" && tsc -p tsconfig.build.json",
+    "start:prod": "node dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:coverage": "node --test --experimental-test-coverage \"test/*.test.ts\"",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.1.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "fallow": "^4.0.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
 }

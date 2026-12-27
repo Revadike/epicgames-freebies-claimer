@@ -1,7 +1,9 @@
 {
-    "appriseUrl": null,
-    "delay": 1440,
-    "loop": false,
-    "notifyIfNoUnclaimedFreebies": false,
-    "options": {}
+  "loop": false,
+  "delay": 1440,
+  "checkForUpdates": true,
+  "webhookUrl": null,
+  "webhookFormat": "json",
+  "notifyIfNoUnclaimedFreebies": false,
+  "acceptEulas": false
 }

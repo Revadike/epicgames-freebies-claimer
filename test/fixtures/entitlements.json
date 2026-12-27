@@ -1,0 +1,23 @@
+[
+  {
+    "id": "ent-1",
+    "namespace": "weekly-ns",
+    "catalogItemId": "cat-weekly",
+    "status": "ACTIVE",
+    "entitlementName": "weekly-freebie"
+  },
+  {
+    "id": "ent-2",
+    "namespace": "bundle-ns",
+    "catalogItemId": "cat-bundle",
+    "status": "REVOKED",
+    "entitlementName": "free-bundle"
+  },
+  {
+    "id": "ent-3",
+    "namespace": "other-ns",
+    "catalogItemId": "cat-weekly",
+    "status": "ACTIVE",
+    "entitlementName": "other"
+  }
+]

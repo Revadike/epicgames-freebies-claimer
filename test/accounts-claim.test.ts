@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { listAccounts, removeAccount } from '../src/accounts.ts';
+import { runAccount, runAccounts } from '../src/claim.ts';
+import { makeConfig, makeLogger, makeSession, useTempDataDir } from './helpers.ts';
+import type { Accounts } from '../src/types.ts';
+
+describe('account management', () => {
+  const temp = useTempDataDir('efc-accounts-');
+
+  it('lists stored accounts with masked labels and handles an empty map', () => {
+    const messages: string[] = [];
+    listAccounts({}, (message) => messages.push(message));
+    assert.deepEqual(messages, ['No accounts configured; run --login to add one']);
+
+    messages.length = 0;
+    const accounts: Accounts = {
+      'acct-123456': makeSession({ displayName: 'Player', email: 'player@example.test' }),
+      'acct-654321': makeSession({ displayName: '', email: 'other@example.test' })
+    };
+    listAccounts(accounts, (message) => messages.push(message));
+    assert.deepEqual(messages, ['Player (***123456)', 'o***@example.test (***654321)']);
+    const output = messages.join('\n');
+    assert.equal(output.includes('acct-123456'), false);
+    assert.equal(output.includes('player@example.test'), false);
+  });
+
+  it('removes a matching account and persists the change', async () => {
+    const accounts: Accounts = {
+      'acct-123456': makeSession({ email: 'player@example.test' }),
+      'acct-654321': makeSession({ email: 'other@example.test' })
+    };
+    assert.equal(await removeAccount(accounts, 'missing'), false);
+    assert.equal(Object.keys(accounts).length, 2);
+    assert.equal(await removeAccount(accounts, 'player@example.test'), true);
+    assert.equal('acct-123456' in accounts, false);
+    const saved = JSON.parse(await readFile(join(temp.path, 'accounts.json'), 'utf8')) as Accounts;
+    assert.deepEqual(saved, accounts);
+  });
+});
+
+describe('claim flow', () => {
+  it('rejects unknown accounts and selectors with masked errors', async () => {
+    const logger = makeLogger();
+    await assert.rejects(
+      runAccount({}, 'acct-123456', makeConfig(), logger),
+      /Unknown account: \*\*\*123456/
+    );
+    await assert.rejects(
+      runAccounts({}, makeConfig(), logger, { selector: 'missing' }),
+      /Account not found: missing/
+    );
+    assert.deepEqual(await runAccounts({}, makeConfig(), logger), []);
+  });
+
+  it('marks an expired session without network access and builds notifications', async () => {
+    const accounts: Accounts = {
+      'acct-123456': makeSession({
+        displayName: 'Expired User',
+        refreshToken: '',
+        expiresAt: '2020-01-01T00:00:00.000Z'
+      })
+    };
+    const logger = makeLogger();
+    const result = await runAccount(accounts, 'acct-123456', makeConfig(), logger);
+    assert.equal(result.accountId, 'acct-123456');
+    assert.equal(result.label, 'Expired User (***123456)');
+    assert.equal(result.authExpired, true);
+    assert.match(result.error ?? '', /Refresh token is empty/);
+    assert.deepEqual(result.claimed, []);
+    assert.deepEqual(result.alreadyOwned, []);
+    assert.deepEqual(result.failed, []);
+    assert.deepEqual(result.skipped, []);
+    assert.deepEqual(result.notifications, ['Expired User (***123456) login expired; run --login']);
+    assert.deepEqual(logger.warns, ['Failed to login as Expired User (***123456) (login expired; run --login)']);
+  });
+
+  it('reports unexpected run failures without network access', async () => {
+    const accounts: Accounts = {
+      'acct-123456': makeSession({
+        displayName: 'Broken Key',
+        refreshToken: 'refresh-token',
+        expiresAt: '2020-01-01T00:00:00.000Z',
+        dpopPrivateKey: 'not-a-key'
+      })
+    };
+    const logger = makeLogger();
+    const result = await runAccount(accounts, 'acct-123456', makeConfig(), logger);
+    assert.equal(result.authExpired, false);
+    assert.ok(result.error);
+    assert.deepEqual(result.notifications, [`Broken Key (***123456) error: ${result.error}`]);
+    assert.equal(logger.errors.length, 1);
+    assert.match(logger.errors[0] ?? '', /^Failed to process Broken Key \(\*\*\*123456\) \(/);
+  });
+});
