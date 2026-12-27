@@ -146,7 +146,7 @@ const interactiveAccounts = async (
         print(line);
       }
 
-      print('[1] Add account  [2] Remove account  [0] Exit');
+      print('Options: [1] Add account  [2] Remove account  [0] Exit');
       const answer = await reader.ask('Select an option: ');
       if (answer === null) {
         break;
