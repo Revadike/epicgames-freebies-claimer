@@ -38,7 +38,7 @@ base64 -w0 data/config.json
 - `EPIC_CONFIG_JSON` (optional): base64-encoded contents of `data/config.json`; if omitted, the workflow copies `data/config.example.json` to `data/config.json`.
 - `EPIC_SECRETS_TOKEN` (optional): a token with permission to write repository secrets. When set, the workflow persists rotated refresh tokens by writing `data/accounts.json` back to `EPIC_ACCOUNTS_JSON` with `gh secret set` after the run, even if the claim fails.
 
-The workflow decodes the secrets into `data/`, runs `node src/cli.ts`, and propagates the claim exit code. Update checks are skipped in Actions (`EFC_DISABLE_UPDATE_CHECK=1`), so no GitHub Releases check runs.
+The workflow decodes the secrets into `data/`, runs `node src/cli.ts --no-update-check`, and propagates the claim exit code, so no GitHub Releases check runs.
 
 ## Refresh-token caveat
 

@@ -57,11 +57,9 @@ jobs:
       # Capture the exit code so rotated accounts are persisted even on failure.
       - name: Claim freebies
         id: claim
-        env:
-          EFC_DISABLE_UPDATE_CHECK: '1'
         run: |
           set +e
-          node src/cli.ts
+          node src/cli.ts --no-update-check
           code=$?
           echo "exit_code=${code}" >> "${GITHUB_OUTPUT}"
           exit 0

@@ -8,12 +8,23 @@ const ACCOUNTS_FILE = 'accounts.json';
 
 const getProjectRoot = (): string => resolve(import.meta.dirname, '..');
 
+let dataDirOverride: string | undefined;
+
+/**
+ * Override the data directory for the current process.
+ *
+ * @param dir - Directory to use instead of `<projectRoot>/data`, or `undefined` to reset.
+ */
+export const setDataDir = (dir: string | undefined): void => {
+  dataDirOverride = dir ? resolve(dir) : undefined;
+};
+
 /**
  * Directory holding configuration, accounts, daily logs, and the update cache.
  *
- * @returns The `EFC_DATA_DIR` override when set, otherwise `<projectRoot>/data`.
+ * @returns The directory set by `setDataDir` when present, otherwise `<projectRoot>/data`.
  */
-export const getDataDir = (): string => process.env.EFC_DATA_DIR || join(getProjectRoot(), 'data');
+export const getDataDir = (): string => dataDirOverride ?? join(getProjectRoot(), 'data');
 
 /**
  * Read the package version from `package.json`.

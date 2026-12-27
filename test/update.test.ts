@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { Logger } from '../src/logger.ts';
-import { DEFAULT_CONFIG } from '../src/storage.ts';
+import { DEFAULT_CONFIG, setDataDir } from '../src/storage.ts';
 import type { Config } from '../src/types.ts';
 import { checkForUpdate, compareSemver, isNewer, parseSemver } from '../src/update.ts';
 
@@ -55,14 +55,6 @@ const startServer = async (handler: (headers: IncomingHttpHeaders, response: Ser
   };
 };
 
-const restoreEnv = (name: string, value: string | undefined): void => {
-  if (value === undefined) {
-    delete process.env[name];
-  } else {
-    process.env[name] = value;
-  }
-};
-
 describe('semver helpers', () => {
   it('parses v-prefixed versions, prereleases, and build metadata', () => {
     assert.deepEqual(parseSemver('2.0.0'), { major: 2, minor: 0, patch: 0, prerelease: '' });
@@ -108,28 +100,14 @@ describe('semver helpers', () => {
 
 describe('checkForUpdate', () => {
   let tempDir = '';
-  let previousDataDir: string | undefined;
-  let previousDisable: string | undefined;
-  let previousActions: string | undefined;
-  let previousToken: string | undefined;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
-    previousDataDir = process.env.EFC_DATA_DIR;
-    previousDisable = process.env.EFC_DISABLE_UPDATE_CHECK;
-    previousActions = process.env.GITHUB_ACTIONS;
-    previousToken = process.env.EFC_GITHUB_TOKEN;
-    process.env.EFC_DATA_DIR = tempDir;
-    delete process.env.EFC_DISABLE_UPDATE_CHECK;
-    delete process.env.GITHUB_ACTIONS;
-    delete process.env.EFC_GITHUB_TOKEN;
+    setDataDir(tempDir);
   });
 
   afterEach(async () => {
-    restoreEnv('EFC_DATA_DIR', previousDataDir);
-    restoreEnv('EFC_DISABLE_UPDATE_CHECK', previousDisable);
-    restoreEnv('GITHUB_ACTIONS', previousActions);
-    restoreEnv('EFC_GITHUB_TOKEN', previousToken);
+    setDataDir(undefined);
     await rm(tempDir, { recursive: true, force: true });
   });
 
@@ -226,7 +204,7 @@ describe('checkForUpdate', () => {
 
     const retryDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
     try {
-      process.env.EFC_DATA_DIR = retryDir;
+      setDataDir(retryDir);
       const before = Date.now();
       const retryServer = await startServer((_headers, response) => {
         response.statusCode = 429;
@@ -244,7 +222,7 @@ describe('checkForUpdate', () => {
         await retryServer.close();
       }
     } finally {
-      process.env.EFC_DATA_DIR = tempDir;
+      setDataDir(tempDir);
       await rm(retryDir, { recursive: true, force: true });
     }
   });
@@ -266,7 +244,7 @@ describe('checkForUpdate', () => {
 
     const jsonDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
     try {
-      process.env.EFC_DATA_DIR = jsonDir;
+      setDataDir(jsonDir);
       const jsonServer = await startServer((_headers, response) => {
         response.end('{not json');
       });
@@ -281,12 +259,12 @@ describe('checkForUpdate', () => {
         await jsonServer.close();
       }
     } finally {
-      process.env.EFC_DATA_DIR = tempDir;
+      setDataDir(tempDir);
       await rm(jsonDir, { recursive: true, force: true });
     }
   });
 
-  it('skips the check when disabled by config, env, or GitHub Actions', async () => {
+  it('skips the check when disabled by config', async () => {
     let hits = 0;
     const server = await startServer((_headers, response) => {
       hits += 1;
@@ -295,21 +273,14 @@ describe('checkForUpdate', () => {
     try {
       const logger = makeLogger();
       await checkForUpdate(makeConfig({ checkForUpdates: false }), logger, '2.0.0', `${server.url}/latest`);
-      process.env.EFC_DISABLE_UPDATE_CHECK = '1';
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
-      delete process.env.EFC_DISABLE_UPDATE_CHECK;
-      process.env.GITHUB_ACTIONS = 'true';
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
       assert.equal(hits, 0);
       assert.deepEqual(logger.warns, []);
     } finally {
-      delete process.env.EFC_DISABLE_UPDATE_CHECK;
-      delete process.env.GITHUB_ACTIONS;
       await server.close();
     }
   });
 
-  it('sends GitHub API headers and an optional bearer token', async () => {
+  it('sends GitHub API headers without authorization', async () => {
     let seenHeaders: IncomingHttpHeaders | undefined;
     const server = await startServer((headers, response) => {
       seenHeaders = headers;
@@ -317,10 +288,9 @@ describe('checkForUpdate', () => {
       response.end(JSON.stringify({ tag_name: 'v2.0.0', html_url: 'https://example.test/release' }));
     });
     try {
-      process.env.EFC_GITHUB_TOKEN = 'synthetic-token';
       const logger = makeLogger();
       await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
-      assert.equal(seenHeaders?.authorization, 'Bearer synthetic-token');
+      assert.equal(seenHeaders?.authorization, undefined);
       assert.match(String(seenHeaders?.['user-agent']), /^epicgames-freebies-claimer\/2\.0\.0 /);
       assert.equal(seenHeaders?.accept, 'application/vnd.github+json');
       assert.equal(seenHeaders?.['x-github-api-version'], '2022-11-28');

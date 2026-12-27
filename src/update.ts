@@ -156,7 +156,7 @@ const saveUpdateCache = async (dataDir: string, cache: UpdateCache): Promise<voi
 
 /**
  * Check GitHub Releases for a newer version and warn once per release tag.
- * Results are cached for 24 hours, skipped in GitHub Actions, and never throw.
+ * Results are cached for 24 hours and never throw.
  *
  * @param config - Application configuration controlling whether checks run.
  * @param logger - Logger for update notices and warnings.
@@ -164,9 +164,7 @@ const saveUpdateCache = async (dataDir: string, cache: UpdateCache): Promise<voi
  * @param apiUrl - Optional GitHub Releases endpoint override for tests.
  */
 export const checkForUpdate = async (config: Config, logger: Logger, version: string, apiUrl?: string): Promise<void> => {
-  const disableFlag = process.env.EFC_DISABLE_UPDATE_CHECK?.toLowerCase();
-  const disabled = Boolean(disableFlag) && disableFlag !== '0' && disableFlag !== 'false';
-  if (!config.checkForUpdates || disabled || process.env.GITHUB_ACTIONS === 'true') {
+  if (!config.checkForUpdates) {
     return;
   }
 
@@ -188,10 +186,6 @@ export const checkForUpdate = async (config: Config, logger: Logger, version: st
   };
   if (cache.etag) {
     headers['If-None-Match'] = cache.etag;
-  }
-
-  if (process.env.EFC_GITHUB_TOKEN) {
-    headers.Authorization = `Bearer ${process.env.EFC_GITHUB_TOKEN}`;
   }
 
   try {

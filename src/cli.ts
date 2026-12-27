@@ -7,7 +7,7 @@ import { inspect } from './inspect.ts';
 import { createLogger, errorMessage } from './logger.ts';
 import type { Logger } from './logger.ts';
 import { sendNotifications } from './notify.ts';
-import { getPackageVersion, loadAccounts, loadConfig } from './storage.ts';
+import { getPackageVersion, loadAccounts, loadConfig, setDataDir } from './storage.ts';
 import type { AccountResult, Config } from './types.ts';
 import { checkForUpdate } from './update.ts';
 
@@ -26,6 +26,8 @@ Options:
   --inspect                  Read-only discovery, ownership, and price check
   --dry-run                  Alias for --inspect (never purchases or notifies)
   --account <account>        Restrict to one account by id, email, or display name
+  --data <dir>               Override the data directory (config, accounts, logs, update cache)
+  --no-update-check          Skip the GitHub Releases update check
   --help                     Show this help
   --version                  Print the package version
 
@@ -45,6 +47,8 @@ const parseCli = () => {
         'inspect': { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
         'account': { type: 'string' },
+        'data': { type: 'string' },
+        'no-update-check': { type: 'boolean', default: false },
         'help': { type: 'boolean', default: false },
         'version': { type: 'boolean', default: false }
       },
@@ -190,6 +194,10 @@ const dispatch = async (values: CliValues, logger: Logger, version: string): Pro
     }
   } else {
     const config = await loadConfig();
+    if (values['no-update-check'] === true) {
+      config.checkForUpdates = false;
+    }
+
     await runHeadless(config, logger, version, altLogin, selector);
   }
 };
@@ -197,6 +205,7 @@ const dispatch = async (values: CliValues, logger: Logger, version: string): Pro
 const parsed = parseCli();
 if (parsed) {
   const { values } = parsed;
+  setDataDir(typeof values.data === 'string' ? values.data : undefined);
   const version = await getPackageVersion();
   if (values.help) {
     console.info(HELP_TEXT);

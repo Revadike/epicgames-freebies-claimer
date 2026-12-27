@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { listAccounts, refreshAccount, refreshAccounts, removeAccount } from '../src/accounts.ts';
 import { runAccount, runAccounts } from '../src/claim.ts';
 import type { Logger } from '../src/logger.ts';
-import { DEFAULT_CONFIG } from '../src/storage.ts';
+import { DEFAULT_CONFIG, setDataDir } from '../src/storage.ts';
 import type { Accounts, AccountSession } from '../src/types.ts';
 
 interface RecordingLogger extends Logger {
@@ -45,21 +45,14 @@ const makeConfig = () => ({ ...DEFAULT_CONFIG });
 
 describe('account management', () => {
   let tempDir = '';
-  let previousDataDir: string | undefined;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-accounts-'));
-    previousDataDir = process.env.EFC_DATA_DIR;
-    process.env.EFC_DATA_DIR = tempDir;
+    setDataDir(tempDir);
   });
 
   afterEach(async () => {
-    if (previousDataDir === undefined) {
-      delete process.env.EFC_DATA_DIR;
-    } else {
-      process.env.EFC_DATA_DIR = previousDataDir;
-    }
-
+    setDataDir(undefined);
     await rm(tempDir, { recursive: true, force: true });
   });
 

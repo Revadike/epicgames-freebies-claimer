@@ -10,7 +10,7 @@ docker build -t epicgames-freebies-claimer .
 
 ## First-time login
 
-`config.json` and `accounts.json` live in `/app/data` (`EFC_DATA_DIR`). Mount a named volume there so they persist across containers. Log in once using `--alt-login`, which does not bind a listener inside the container:
+`config.json` and `accounts.json` live in `/app/data`; the image entrypoint passes `--data /app/data`. Mount a named volume there so they persist across containers. Log in once using `--alt-login`, which does not bind a listener inside the container:
 
 ```bash
 docker run --rm -it \
@@ -25,8 +25,7 @@ Open the printed URL in your browser, approve the login, then paste the full red
 ```bash
 docker run -d --name epic-freebies \
   -v epic-freebies-data:/app/data \
-  -e EFC_DISABLE_UPDATE_CHECK=1 \
-  epicgames-freebies-claimer
+  epicgames-freebies-claimer --no-update-check
 ```
 
 Follow output with `docker logs -f epic-freebies`. Daily log files are written under `/app/data/logs/`, so they persist in the mounted volume.
@@ -43,7 +42,7 @@ Webhook notifications are sent directly over HTTP from the container, so `webhoo
 
 ## Update check and upgrades
 
-The image has no git checkout and never modifies itself. The GitHub Releases update check is notification-only; set `"checkForUpdates": false` or pass `EFC_DISABLE_UPDATE_CHECK=1` (as in the run example) to skip it.
+The image has no git checkout and never modifies itself. The GitHub Releases update check is notification-only; set `"checkForUpdates": false` or pass `--no-update-check` (as in the run example) to skip it.
 
 To upgrade, rebuild the image and recreate the container with the same data volume:
 
@@ -52,6 +51,5 @@ docker build --pull -t epicgames-freebies-claimer .
 docker rm -f epic-freebies
 docker run -d --name epic-freebies \
   -v epic-freebies-data:/app/data \
-  -e EFC_DISABLE_UPDATE_CHECK=1 \
-  epicgames-freebies-claimer
+  epicgames-freebies-claimer --no-update-check
 ```

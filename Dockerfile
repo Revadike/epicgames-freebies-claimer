@@ -16,7 +16,6 @@ COPY --from=build /app/dist ./dist
 COPY queries ./queries
 COPY data/config.example.json ./data/config.example.json
 RUN mkdir -p /app/data && chown node:node /app /app/data
-ENV EFC_DATA_DIR=/app/data
 USER node
 VOLUME ["/app/data"]
-ENTRYPOINT ["node", "dist/cli.js"]
+ENTRYPOINT ["node", "dist/cli.js", "--data", "/app/data"]

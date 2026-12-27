@@ -15,7 +15,8 @@ import {
   getDataDir,
   loadAccounts,
   loadConfig,
-  saveAccounts
+  saveAccounts,
+  setDataDir
 } from '../src/storage.ts';
 import type { Accounts, AccountSession } from '../src/types.ts';
 
@@ -37,21 +38,14 @@ const stripAnsi = (value: string): string => value.replace(new RegExp(`${ANSI_ES
 
 describe('config storage', () => {
   let tempDir = '';
-  let previousDataDir: string | undefined;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-config-'));
-    previousDataDir = process.env.EFC_DATA_DIR;
-    process.env.EFC_DATA_DIR = tempDir;
+    setDataDir(tempDir);
   });
 
   afterEach(async () => {
-    if (previousDataDir === undefined) {
-      delete process.env.EFC_DATA_DIR;
-    } else {
-      process.env.EFC_DATA_DIR = previousDataDir;
-    }
-
+    setDataDir(undefined);
     await rm(tempDir, { recursive: true, force: true });
   });
 

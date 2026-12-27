@@ -39,9 +39,9 @@ Guidance for automated agents working in this repository. EpicGames Freebies Cla
 - `types.ts` is the single shared type leaf file. Use `interface` for object shapes, `type` for aliases, and `import type` for type-only imports (`verbatimModuleSyntax` + Node type stripping).
 - No barrel `index.ts` files; import sibling files directly. Leaf modules must not import a parent facade; keep the runtime graph acyclic.
 - GraphQL documents are real assets in `queries/` (`searchStoreQuery.graphql`, `catalogOfferQuery.graphql`), loaded asynchronously via `readFile(new URL(..., import.meta.url))` (works from both `src/` and `dist/`). Native text imports are experimental/flag-gated in Node 26, so do not use `with { type: 'text' }`. `package.json` `files` ships `queries/` and the Docker runtime image copies it.
-- Data directory (`data/`, or `EFC_DATA_DIR`): `config.json` (written with hard-coded defaults when absent; `config.example.json` mirrors them), `accounts.json` keyed by `accountId`, `update-check.json` (24h cache), and daily logs under `logs/`. JSON writes are atomic (temp file + flush + rename, mode `0600`).
+- Data directory (`data/`, or `--data <dir>`): `config.json` (written with hard-coded defaults when absent; `config.example.json` mirrors them), `accounts.json` keyed by `accountId`, `update-check.json` (24h cache), and daily logs under `logs/`. JSON writes are atomic (temp file + flush + rename, mode `0600`).
 - Logs use `YYYY-MM-DD HH:mm:ss | LEVEL | message` on the console and append asynchronously per instance to daily files under `<dataDir>/logs/YYYYMMDD.log`; call `await logger.flush()` before exit.
-- Update checks are GitHub Releases notification-only (semver comparison, ETag/cache, optional `EFC_GITHUB_TOKEN`, skipped in GitHub Actions, disabled by `EFC_DISABLE_UPDATE_CHECK`); no git, auto-install, or re-exec. Webhooks are best-effort HTTP with `json`/`text` formats.
+- Update checks are GitHub Releases notification-only (semver comparison, ETag/cache, disabled by `--no-update-check` or `checkForUpdates: false`); no git, auto-install, or re-exec. Webhooks are best-effort HTTP with `json`/`text` formats. There are no environment-variable overrides.
 - Ownership checks use entitlements; there is no `history.json`. Persist `accounts.json` immediately after any refresh-token rotation and keep the DPoP private key stable.
 - Claims must pass the GraphQL zero-price guard and are only successful after entitlement confirmation.
 - `--alt-login` implies `--login`; the CLI uses strict `parseArgs`, never opens a browser, and sets `process.exitCode` (never `process.exit`).
@@ -50,7 +50,7 @@ Guidance for automated agents working in this repository. EpicGames Freebies Cla
 - Prefer fewer cohesive files over over-fragmentation; feature-oriented and simple.
 - Keep modules cohesive: 100-200 LOC is a soft target and ~300 LOC is acceptable for cohesive modules; split only when a file mixes unrelated concerns.
 - Single-line internal comments use `//`. Exported APIs use concise multi-line TSDoc (`@param`/`@returns`; fenced code blocks only when useful). No one-line `/** ... */` comments and no decorative separator comments.
-- Tests are fixture-driven with `node:test` and `node:assert/strict`, local HTTP servers, fixtures under `test/fixtures/`, and temporary data directories via `EFC_DATA_DIR`. Never call live Epic APIs in tests.
+- Tests are fixture-driven with `node:test` and `node:assert/strict`, local HTTP servers, fixtures under `test/fixtures/`, and temporary data directories via `setDataDir`. Never call live Epic APIs in tests.
 
 ## Security
 - Never commit, log, or print tokens, DPoP private keys, full account IDs, emails, webhook URLs, or contents of `data/accounts.json`. Mask account IDs to the last 6 characters and use masked labels.

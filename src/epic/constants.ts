@@ -15,9 +15,9 @@ export const ENTITLEMENT_BASE = 'https://entitlement-public-service-prod08.ol.ep
 // Launcher purchase service base URL.
 export const PURCHASE_BASE = 'https://purchase-service-prod-public.cdce.live.use1a.on.epicgames.com/purchase';
 
-// Public SISU OAuth client embedded in EpicGamesLauncher 0.115; overridable with EFC_CLIENT_ID/EFC_CLIENT_SECRET.
-export const CLIENT_ID = process.env.EFC_CLIENT_ID || 'c85f4c6238b04d3399bc0080e83b83fc';
-export const CLIENT_SECRET = process.env.EFC_CLIENT_SECRET || '1371757d-23ee-4676-90cc-f6948e98b7ed';
+// Public SISU OAuth client embedded in EpicGamesLauncher 0.115.
+export const CLIENT_ID = 'c85f4c6238b04d3399bc0080e83b83fc';
+export const CLIENT_SECRET = '1371757d-23ee-4676-90cc-f6948e98b7ed';
 // OAuth scopes requested during SISU PKCE login.
 export const SCOPES = 'basic_profile friends_list country presence';
 
