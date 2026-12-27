@@ -3,64 +3,50 @@
 Guidance for automated agents working in this repository. EpicGames Freebies Claimer is a dependency-free TypeScript CLI for Node.js 26 LTS.
 
 ## Constraints
-- Zero runtime dependencies; `npm install` is for dev tooling only (TypeScript, ESLint, `node:test` types).
-- Node 26 LTS runs `.ts` sources directly (`npm start`, type stripping); do not add a runtime transpiler or bundler.
+- Zero runtime dependencies; `npm install` is for dev tooling only (TypeScript, ESLint, `node:test` types, fallow). Node 26 LTS runs `.ts` sources directly (`npm start`, type stripping); do not add a runtime transpiler or bundler.
+- Strict TypeScript (`erasableSyntaxOnly`, `verbatimModuleSyntax`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `allowImportingTsExtensions`): no enums, namespaces, or parameter properties; use `import type`; keep `.ts` in relative imports (`tsc` rewrites for `dist/`).
 - No `child_process`, `exec`, or `spawn`; never shell out to git, Python, or other processes.
-- No synchronous `node:fs`; use `node:fs/promises` only.
-- Keep Epic HTTP behavior under `src/epic/`. Non-Epic HTTP is limited to the GitHub Releases update check and the optional webhook; all requests go through `src/http.ts`.
-- Be consistent, DRY, and minimal: reuse existing code, avoid bloat, and keep comments functional.
+- No synchronous `node:fs`; use `node:fs/promises` only. No environment-variable overrides; configuration lives in `config.json`.
+- The CLI never opens a browser and sets `process.exitCode` (never calls `process.exit`).
 
 ## Commands
 - `npm start` / `npm start -- --help` — run the CLI from TypeScript
-- `npm test` — all tests (`node --test "test/*.test.ts"`); `node --test test/foo.test.ts` — one file
-- `npm run typecheck`, `npm run lint` — TypeScript and ESLint
+- `npm run dev` — run with `node --watch`; `npm run start:prod` — run the built `dist/cli.js`
+- `npm test` — all tests (`node --test "test/*.test.ts"`)
+- `node --test test/foo.test.ts` — one test file; add `--test-name-pattern="name"` to filter tests
+- `npm run test:coverage` — tests with Node's coverage report
+- `npm run typecheck`, `npm run lint`, `npm run lint:fix` — TypeScript and ESLint
 - `npm run check` — typecheck, lint, and tests
-- `npm run build` — emit `dist/`
+- `npm run build` — clean `dist/` and emit JavaScript from `src/`
 
 ## Architecture
-- Simple feature-oriented layout of 18 TypeScript files: top-level modules, `src/epic/`, and `queries/*.graphql` assets.
-- Top-level `src/`:
-  - `cli.ts` — CLI edge: strict `parseArgs`, help/version, `dispatch` returning exit codes, the interactive account menu (`readline/promises`), and the default headless loop (update check, first-run login, claim, notifications). Creates the logger with `logDir: <dataDir>/logs`; owns the SIGINT/SIGTERM `AbortController` threaded into update, claim, notification HTTP, and loop sleep; the exit code retains the highest severity across cycles.
-  - `accounts.ts` — account identity/masking/selectors (`NO_ACCOUNTS_MESSAGE`, `accountLabel`, `maskAccountId`, `maskSelector`, `resolveAccount`, `selectAccounts`), login/refresh/manage flows, and `SessionHandle`/`createSessionHandle` (label, effective country/locale, `ensureFresh`, `refresh`, `withTokenRetry`; persists rotated tokens immediately). No readline UI.
-  - `checks.ts` — per-game `evaluateGame` (verdict with `catalogItemIds` without mutating the game: catalog resolution, ownership, code-only, price rejection) and `purchaseGame` (purchase plus entitlement confirmation polling). Both accept an optional `EpicClient` and `AbortSignal`.
-  - `claim.ts` — claim orchestration only: `runAccount`/`runAccounts` (discovery, checks, purchase, notifications). No `dryRun`; `--dry-run` remains a CLI alias for `--inspect`.
-  - `inspect.ts` — read-only discovery, ownership, and price check via `evaluateGame` and the optional `EpicClient`; never imports `claim.ts`.
-  - `errors.ts` — leaf error contract: `errorMessage`, `HttpError`, `parseError`, `httpError`.
-  - `http.ts` — transport only: `request`/`requestJson` with a total request deadline, optional `AbortSignal`, retry handling, `parseRetryAfter` for 429/503, and exported `DEFAULT_RETRY_DELAYS` reused by `epic/api.ts`.
-  - `logger.ts` — `Logger` interface and `createLogger` (per-instance async daily log queue with `info`/`warn`/`error` and `flush`). Takes `logDir` or `logPath`; no storage dependency; console-only when neither is given.
-  - `storage.ts` — data paths, `DEFAULT_CONFIG`, `loadConfig` (validates every field, warns and falls back per field; non-object files fall back to all defaults; malformed JSON still throws), accounts persistence (`loadAccounts`, `saveAccounts`, `applySession`), `getPackageVersion`, and atomic `writeJson`.
-  - `notify.ts` — `sendNotifications` and `buildNotifications`.
-  - `update.ts` — semver comparison, 24h update cache, and `checkForUpdate(config, logger, version, { apiUrl?, signal? })`; only 200/304 update `checkedAt`, 403/429 rate limits use `x-ratelimit-reset` or `Retry-After`, and aborts return silently.
-  - `types.ts` — all shared/app/Epic types in one leaf file.
-- `src/epic/`:
-  - `constants.ts` — URLs, User-Agents, client credentials/scopes, timeouts.
-  - `api.ts` — GraphQL memoized lazy async query loading plus discovery/catalog/entitlements/purchase clients; reuses `DEFAULT_RETRY_DELAYS`.
-  - `auth.ts` — DPoP/PKCE login (async key generation, `crypto.hash` PKCE), refresh, `ensureFresh`, and auth errors.
-  - `callback.ts` — callback URL parse (validates effective port when omitted), loopback listener, manual paste via `readline/promises`.
-  - `client.ts` — `epicClient`, the default `EpicClient` adapter used by claim and inspect; tests inject fakes through the same interface.
-  - `promotions.ts` — slug/offer, windows, feed, sales, merge.
-- `types.ts` is the single shared type leaf file. Use `interface` for object shapes, `type` for aliases, and `import type` for type-only imports (`verbatimModuleSyntax` + Node type stripping).
-- No barrel `index.ts` files; import sibling files directly. Leaf modules must not import a parent facade; keep the runtime graph acyclic.
-- `SessionHandle` (`accounts.ts`) and `EpicClient` (`types.ts`, default adapter `epic/client.ts`) are the main seams: claim and inspect create handles and call the injected client; tests pass fake clients instead of live HTTP.
-- Data flow: `cli.ts` loads config and accounts, then `claim.runAccounts` or `inspect` creates a `SessionHandle`, discovers free games, calls `checks.evaluateGame`, optionally `checks.purchaseGame`, and turns results into notifications; the headless loop also runs the update check and sleeps between cycles.
-- GraphQL documents are real assets in `queries/` (`searchStoreQuery.graphql`, `catalogOfferQuery.graphql`), loaded asynchronously via `readFile(new URL(..., import.meta.url))` (works from both `src/` and `dist/`). Native text imports are experimental/flag-gated in Node 26, so do not use `with { type: 'text' }`. `package.json` `files` ships `queries/`, the Docker runtime image copies it, and `.fallowrc.json` ignores `queries/**` because the assets are loaded at runtime.
-- Data directory (`data/`, or `--data <dir>`): `config.json` (written with hard-coded defaults when absent; `config.example.json` mirrors them; invalid values warn and fall back to their default), `accounts.json` keyed by `accountId`, `update-check.json` (24h cache), and daily logs under `logs/`. JSON writes are atomic (temp file + flush + rename, mode `0600`).
-- Logs use `YYYY-MM-DD HH:mm:ss | LEVEL | message` on the console and append asynchronously per instance to daily files under `<dataDir>/logs/YYYYMMDD.log`; the CLI passes `logDir: <dataDir>/logs`, and callers `await logger.flush()` before exit.
-- Update checks are GitHub Releases notification-only (semver comparison, ETag/cache, disabled by `--no-update-check` or `checkForUpdates: false`; failed checks are not cached); no git, auto-install, or re-exec. Webhooks are best-effort HTTP with `json`/`text` formats. There are no environment-variable overrides.
-- Ownership checks use entitlements; there is no `history.json`. Persist `accounts.json` immediately after any refresh-token rotation and keep the DPoP private key stable.
-- Claims must pass the GraphQL zero-price guard and are only successful after entitlement confirmation.
-- `--alt-login` implies `--login`; the CLI uses strict `parseArgs`, never opens a browser, and sets `process.exitCode` (never `process.exit`).
+- Feature-oriented layout: 18 TypeScript files in `src/` (top-level modules plus `src/epic/`) and GraphQL assets in `queries/`.
+- `cli.ts` — only entrypoint (`import.meta.main` guard; `parseCli`, `exitCodeFor`, and `dispatch` exported for tests). Owns strict `parseArgs`, help/version, exit codes, the interactive account menu (`readline/promises`), the headless loop (update check, first-run login, claim, notifications, sleep), the SIGINT/SIGTERM `AbortController`, and the max exit code across cycles. Creates the logger with `logDir: <dataDir>/logs`.
+- `accounts.ts` — masking and selectors (`NO_ACCOUNTS_MESSAGE`, `accountLabel`, `maskAccountId`, `maskSelector`, `resolveAccount`, `selectAccounts`), login/refresh/list/remove flows, and the `SessionHandle` seam (`createSessionHandle`: label, effective country/locale, `ensureFresh`, `refresh`, `withTokenRetry`; persists rotated tokens immediately). No readline UI.
+- `checks.ts` — `evaluateGame` (catalog resolution, ownership, code-only, zero-price guard; returns `catalogItemIds` without mutating the game) and `purchaseGame` (launch purchase plus entitlement confirmation polling). Both take `{ client?, signal? }`; auth-expired errors propagate, other failures become verdicts/outcomes.
+- `claim.ts` — orchestration only: `runAccount`/`runAccounts` (discovery, checks, purchase, notifications); no `dryRun`. `inspect.ts` — read-only equivalent that groups accounts by effective region and never imports `claim.ts`.
+- `errors.ts` (`errorMessage`, `HttpError`, `parseError`, `httpError`) and `types.ts` (all shared types; `interface` for objects, `type` for aliases) are the leaf contracts.
+- `http.ts` — transport: total request deadline, `AbortSignal`, retries (GET/HEAD on network/429/5xx; other methods only with explicit `retryDelays`), `parseRetryAfter` for 429/503, and exported `DEFAULT_RETRY_DELAYS` reused by `epic/api.ts`.
+- `logger.ts` — `Logger` (`info`/`warn`/`error`) and `createLogger` (per-instance queued daily file appends; returned logger adds `flush()`). Requires explicit `logDir`/`logPath` or stays console-only; never imports `storage.ts`. Writes `YYYY-MM-DD HH:mm:ss | LEVEL | message`; console is colored on TTY, files go to `<dataDir>/logs/YYYYMMDD.log`.
+- `storage.ts` — data dir (`getDataDir`/`setDataDir`), `DEFAULT_CONFIG`, `loadConfig`, accounts persistence (`loadAccounts`, `saveAccounts`, `applySession`), `getPackageVersion`, atomic `writeJson`.
+- `notify.ts` — `buildNotifications` (claimed/no-freebie, failures, auth-expired/error order) and `sendNotifications` (best-effort 10s POST, no retries, never logs the URL).
+- `update.ts` — semver, 24h GitHub Releases cache, `checkForUpdate(config, logger, version, { apiUrl?, signal? })`; only 200/304 update `checkedAt`; 403/429 rate limits use `x-ratelimit-reset` or `Retry-After`; aborts return silently; failures are never cached. Notification-only (no git, auto-install, or re-exec), disabled by `--no-update-check` or `checkForUpdates: false`.
+- `src/epic/`: `constants.ts` (URLs, User-Agents, credentials/scopes, timeouts), `api.ts` (memoized lazy query loading plus discovery/catalog/entitlements/purchase clients), `auth.ts` (DPoP/PKCE login, refresh, `ensureFresh`, `AuthExpiredError`/`isAuthExpired`), `callback.ts` (callback URL validation including effective port, loopback listener, pasted-URL reader), `client.ts` (`epicClient`, the default `EpicClient` adapter), `promotions.ts` (slug normalization, placeholder detection, feed/sales parsing, merge/dedupe).
+- Flow: `cli.ts` loads config and accounts, then `claim.runAccounts` or `inspect` creates `SessionHandle`s (`accounts.ts`), discovers free games (`discoverFreeGames` merges the static feed and GraphQL sales; fails only when both fail; partial errors in `Discovery.errors`), calls `checks.evaluateGame`, optionally `checks.purchaseGame`, and builds notifications. Checks and orchestration call an `EpicClient` (default `epic/client.ts`).
+- GraphQL documents in `queries/` (`searchStoreQuery.graphql`, `catalogOfferQuery.graphql`) are loaded via `readFile(new URL('../../queries/...', import.meta.url))` so `src/` and `dist/` both work. Never use `with { type: 'text' }` (flag-gated in Node 26). `package.json` `files` ships `queries/`, the Docker runtime image copies it, and `.fallowrc.json` ignores `queries/**`.
+- Data directory (`data/`, or `--data <dir>`): `config.json` (written with `DEFAULT_CONFIG` when absent; `data/config.example.json` mirrors it), `accounts.json` keyed by `accountId`, `update-check.json`, and daily logs under `logs/`. `data/` is gitignored except `config.example.json`. Webhooks are best-effort HTTP (`json`/`text`).
+- Ownership comes from entitlements (`findOwned` matches namespace plus offer/catalog item ids); there is no `history.json`. Claims must pass the zero-price guard and only count after entitlement confirmation. Persist `accounts.json` immediately after refresh-token rotation and keep the DPoP private key stable.
+- Exit codes: `0` success, `1` error/claim failure, `2` auth expired. `--alt-login` implies `--login`.
 
 ## Conventions
-- Prefer fewer cohesive files over over-fragmentation; feature-oriented and simple.
-- Keep modules cohesive: 100-200 LOC is a soft target and ~300 LOC is acceptable for cohesive modules; split only when a file mixes unrelated concerns.
+- Prefer fewer cohesive files over fragmentation; keep modules cohesive (100-200 LOC soft target, ~300 acceptable); split only when a file mixes unrelated concerns.
+- No barrel `index.ts` files; import sibling files directly. Leaf modules must not import a parent facade; keep the runtime graph acyclic.
+- `errors.ts` is the leaf error contract used by `http.ts` and feature modules instead of owning error types. Callers `await logger.flush()` before exit.
+- Config validation lives only in `storage.loadConfig`: warn and fall back per invalid field (missing keys default; non-object config falls back to all defaults with a warning; malformed JSON still throws).
 - Interactive UI stays at the edges: the account menu lives in `cli.ts`; `epic/callback.ts` reads a pasted callback URL with `node:readline/promises`. Domain modules take callbacks or arguments and never prompt.
-- `errors.ts` is the leaf error contract: `HttpError`, `parseError`, `httpError`, and `errorMessage`. `logger.ts` and `http.ts` import it instead of owning error types.
-- Keep the `checks.ts`/`EpicClient` seam: claim and inspect call checks with an optional `EpicClient` (default `epic/client.ts`); tests pass fake clients through the same interface.
-- Logger file output requires an explicit `logDir` or `logPath`; `logger.ts` must not import `storage.ts`. Without either option, logging stays console-only.
-- Config validation lives in `storage.loadConfig`: warn and fall back to defaults per invalid field (missing keys default; non-object config falls back to all defaults with a warning); malformed JSON still throws.
+- Style is enforced by ESLint (`@stylistic`): 2-space indent, single quotes, semicolons, no trailing commas, arrow function expressions (`func-style: expression`), template literals, object shorthand, and blank lines after `if` blocks and import groups. `.editorconfig` enforces LF and a final newline. Prefer `npm run lint:fix` over hand-formatting.
 - Single-line internal comments use `//`. Exported APIs use concise multi-line TSDoc (`@param`/`@returns`; fenced code blocks only when useful). No one-line `/** ... */` comments and no decorative separator comments.
-- Tests are fixture-driven with `node:test` and `node:assert/strict`, run via `node --test "test/*.test.ts"`, and share `test/helpers.ts` (recording logger, session/config/game fixtures, local HTTP server, temp data dirs under the OS temp dir). Fixtures live under `test/fixtures/`, and tests use temporary data directories via `setDataDir`. Never call live Epic APIs in tests.
+- Tests use `node:test` and `node:assert/strict`, are fixture-driven, and share `test/helpers.ts` (recording logger, session/config/game factories, local HTTP server, temp dirs via `useTempDataDir`/`setDataDir`). JSON fixtures live in `test/fixtures/`. Inject fake `EpicClient`s and `SessionHandle`s; never call live Epic APIs.
 
 ### Do's
 
@@ -84,7 +70,7 @@ Be consistent, DRY, reuse wherever possible, minimize bloat and keep the code as
 ## Security
 - Never commit, log, or print tokens, DPoP private keys, full account IDs, emails, webhook URLs, or contents of `data/accounts.json`. Mask account IDs to the last 6 characters and use masked labels.
 - Never read or echo `.env` or real account data in tests or logs; use synthetic tokens and fixtures.
-- JSON writes are atomic (temp file + flush + rename) and created with `0600` permissions.
+- JSON writes are atomic (temp file + flush + rename) with `0600` file mode and `0700` directories.
 
 ## Docs and done
 - Update `README.md` when public CLI flags, config fields, or account/config schemas change. Keep `docs/docker.md` and `docs/github-actions.md` current, and update this file and `GLOSSARY.md` when conventions, architecture boundaries, or domain terms change.
