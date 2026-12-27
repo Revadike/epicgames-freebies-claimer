@@ -1,0 +1,7 @@
+{
+  "id": "synthetic-account-id",
+  "displayName": "SyntheticPlayer",
+  "email": "synthetic@example.invalid",
+  "country": "US",
+  "preferredLanguage": "en"
+}

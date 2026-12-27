@@ -1,0 +1,14 @@
+{
+	"mcpServers": {
+		"io.github.fallow/fallow-mcp": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"fallow-mcp"
+			],
+			"tools": [
+				"*"
+			]
+		}
+	}
+}

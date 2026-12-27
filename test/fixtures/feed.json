@@ -1,0 +1,211 @@
+{
+  "data": {
+    "Catalog": {
+      "searchStore": {
+        "elements": [
+          {
+            "id": "holiday-wrapper-revealed",
+            "namespace": "placeholder-ns",
+            "title": "Mystery Game",
+            "offerType": "OTHERS",
+            "isCodeRedemptionOnly": true,
+            "productSlug": "winter-reveal-game/home",
+            "urlSlug": "winter-reveal-game",
+            "seller": { "id": "o-ufmrk5furrrxgsp5tdngefzt5rxdcn", "name": "Epic Dev Test Account" },
+            "items": [{ "id": "placeholder-item", "namespace": "placeholder-ns" }],
+            "price": { "totalPrice": { "originalPrice": 0, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "holiday-wrapper-unrevealed",
+            "namespace": "placeholder-ns",
+            "title": "Mystery Game Unrevealed",
+            "offerType": "OTHERS",
+            "isCodeRedemptionOnly": true,
+            "productSlug": "[]",
+            "seller": { "id": "o-ufmrk5furrrxgsp5tdngefzt5rxdcn", "name": "Epic Dev Test Account" },
+            "price": { "totalPrice": { "originalPrice": 0, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "weekly-offer",
+            "namespace": "weekly-ns",
+            "title": "Weekly Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "productSlug": "weekly-freebie/home",
+            "urlSlug": "home/weekly-freebie",
+            "seller": { "id": "o-weekly-studio", "name": "Weekly Studio" },
+            "items": [
+              { "id": "cat-weekly", "namespace": "weekly-ns" },
+              { "id": "cat-weekly", "namespace": "weekly-ns" },
+              { "id": "cat-other", "namespace": "other-ns" }
+            ],
+            "price": { "totalPrice": { "originalPrice": 1999, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "multi-group-offer",
+            "namespace": "multi-ns",
+            "title": "Multi Group Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "catalogNs": {
+              "mappings": [
+                { "pageSlug": "ignored-page", "pageType": "storeHome" },
+                { "pageSlug": "p/multi-group-slug/home", "pageType": "productHome" }
+              ]
+            },
+            "seller": { "id": "o-multi-studio", "name": "Multi Studio" },
+            "price": { "totalPrice": { "originalPrice": 999, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-10T00:00:00.000Z",
+                      "endDate": "2026-12-17T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                },
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-16T00:00:00.000Z",
+                      "endDate": "2026-12-23T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "upcoming-offer",
+            "namespace": "upcoming-ns",
+            "title": "Next Week Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "offerMappings": [{ "pageSlug": "next-week-freebie", "pageType": "productHome" }],
+            "seller": { "id": "o-next-studio", "name": "Next Studio" },
+            "price": { "totalPrice": { "originalPrice": 2999, "discountPrice": 2999, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [],
+              "upcomingPromotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-24T00:00:00.000Z",
+                      "endDate": "2026-12-31T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "discounted-offer",
+            "namespace": "discount-ns",
+            "title": "Discounted Game",
+            "offerType": "BASE_GAME",
+            "productSlug": "discounted-game/home",
+            "price": { "totalPrice": { "originalPrice": 1999, "discountPrice": 999, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 50 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "broken-dates-offer",
+            "namespace": "broken-ns",
+            "title": "Broken Dates Game",
+            "offerType": "BASE_GAME",
+            "productSlug": "broken-dates-game/home",
+            "price": { "totalPrice": { "originalPrice": 1999, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "not-a-date",
+                      "endDate": "2026-12-30T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "expired-offer",
+            "namespace": "expired-ns",
+            "title": "Expired Game",
+            "offerType": "BASE_GAME",
+            "productSlug": "expired-game/home",
+            "price": { "totalPrice": { "originalPrice": 1999, "discountPrice": 0, "currencyCode": "USD" } },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2026-12-01T00:00:00.000Z",
+                      "endDate": "2026-12-10T00:00:00.000Z",
+                      "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

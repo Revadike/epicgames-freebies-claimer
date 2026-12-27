@@ -1,0 +1,552 @@
+{
+ "data": {
+  "Catalog": {
+   "searchStore": {
+    "elements": [
+     {
+      "title": "Godfall Challenger Edition",
+      "id": "bb96ea6efe4242c8b8f6d98a85a92089",
+      "namespace": "b6b2ef0cc19a4adaaa1cf6c7ed000dfa",
+      "description": "Instantly unleash Godfall’s power! Godfall Challenger Edi...",
+      "effectiveDate": "2021-12-09T16:00:00.000Z",
+      "offerType": "EDITION",
+      "expiryDate": null,
+      "status": "ACTIVE",
+      "isCodeRedemptionOnly": false,
+      "keyImages": [
+       {
+        "type": "CodeRedemption_340x440",
+        "url": "https://cdn1.epicgames.com/offer/b6b2ef0cc19a4adaaa1cf6c7ed000dfa/EGS_GodfallChallengerEdition_CounterplayGames_Editions_S2_1200x1600-cb857bf8d33af10e95d942bf7d0fb87a"
+       }
+      ],
+      "seller": {
+       "id": "o-dcmk65hvycy3kndmqvfg3yn3up87jn",
+       "name": "Gearbox Publishing"
+      },
+      "productSlug": "godfall--challenger-edition",
+      "urlSlug": "godfall--challenger-edition",
+      "url": null,
+      "items": [
+       {
+        "id": "674abb9f5b324d0eab8afbabddb8be21",
+        "namespace": "b6b2ef0cc19a4adaaa1cf6c7ed000dfa"
+       }
+      ],
+      "customAttributes": [
+       {
+        "key": "com.epicgames.app.blacklist",
+        "value": "[]"
+       },
+       {
+        "key": "publisherName",
+        "value": "Gearbox Publishing"
+       },
+       {
+        "key": "developerName",
+        "value": "Counterplay Games"
+       }
+      ],
+      "categories": [
+       {
+        "path": "freegames"
+       },
+       {
+        "path": "games"
+       }
+      ],
+      "tags": [
+       {
+        "id": "1216"
+       }
+      ],
+      "catalogNs": {
+       "mappings": [
+        {
+         "pageSlug": "godfall",
+         "pageType": "productHome"
+        }
+       ]
+      },
+      "offerMappings": [
+       {
+        "pageSlug": "godfall--challenger-edition",
+        "pageType": "offer"
+       }
+      ],
+      "price": {
+       "totalPrice": {
+        "discountPrice": 0,
+        "originalPrice": 1499,
+        "voucherDiscount": 0,
+        "discount": 1499,
+        "currencyCode": "EUR",
+        "currencyInfo": {
+         "decimals": 2
+        },
+        "fmtPrice": {
+         "originalPrice": "€14.99",
+         "discountPrice": "0",
+         "intermediatePrice": "0"
+        }
+       },
+       "lineOffers": [
+        {
+         "appliedRules": [
+          {
+           "id": "83eef4fe0e4f478fb2854a593cde9f87",
+           "endDate": "2021-12-16T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      "promotions": {
+       "promotionalOffers": [
+        {
+         "promotionalOffers": [
+          {
+           "startDate": "2021-12-09T16:00:00.000Z",
+           "endDate": "2021-12-16T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE",
+            "discountPercentage": 0
+           }
+          },
+          {
+           "startDate": "2021-12-09T16:00:00.000Z",
+           "endDate": "2021-12-11T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE",
+            "discountPercentage": 70
+           }
+          }
+         ]
+        }
+       ],
+       "upcomingPromotionalOffers": []
+      }
+     },
+     {
+      "title": "Prison Architect",
+      "id": "cf42bfef8bdc4a3b9db9ae500c9bfe06",
+      "namespace": "3ffb410dab2d409aacd39a1abc6fcbba",
+      "description": "Welcome Wardens!\n\nOnly the world’s most ruthless Warden c...",
+      "effectiveDate": "2021-12-09T16:00:00.000Z",
+      "offerType": "BASE_GAME",
+      "expiryDate": null,
+      "status": "ACTIVE",
+      "isCodeRedemptionOnly": false,
+      "keyImages": [
+       {
+        "type": "CodeRedemption_340x440",
+        "url": "https://cdn1.epicgames.com/offer/3ffb410dab2d409aacd39a1abc6fcbba/EGS_PrisonArchitect_DoubleEleven_S2_1200x1600-414a3c16492da2d1500fc942fae1ef10"
+       }
+      ],
+      "seller": {
+       "id": "o-tjvfg6rejs6h86qa7k9aa64rrgbxxb",
+       "name": "Paradox Interactive"
+      },
+      "productSlug": "prison-architect",
+      "urlSlug": "prison-architect",
+      "url": null,
+      "items": [
+       {
+        "id": "88ad9e91920544ff901b241f62aed8ea",
+        "namespace": "3ffb410dab2d409aacd39a1abc6fcbba"
+       }
+      ],
+      "customAttributes": [
+       {
+        "key": "com.epicgames.app.blacklist",
+        "value": "[]"
+       },
+       {
+        "key": "publisherName",
+        "value": "Paradox Interactive"
+       },
+       {
+        "key": "developerName",
+        "value": "Paradox Interactive"
+       }
+      ],
+      "categories": [
+       {
+        "path": "freegames"
+       },
+       {
+        "path": "games"
+       }
+      ],
+      "tags": [
+       {
+        "id": "1115"
+       }
+      ],
+      "catalogNs": {
+       "mappings": [
+        {
+         "pageSlug": "prison-architect",
+         "pageType": "productHome"
+        }
+       ]
+      },
+      "offerMappings": [],
+      "price": {
+       "totalPrice": {
+        "discountPrice": 0,
+        "originalPrice": 2499,
+        "voucherDiscount": 0,
+        "discount": 2499,
+        "currencyCode": "EUR",
+        "currencyInfo": {
+         "decimals": 2
+        },
+        "fmtPrice": {
+         "originalPrice": "€24.99",
+         "discountPrice": "0",
+         "intermediatePrice": "0"
+        }
+       },
+       "lineOffers": [
+        {
+         "appliedRules": [
+          {
+           "id": "6460f5090a97489eb27a75f7dde7b076",
+           "endDate": "2021-12-16T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      "promotions": {
+       "promotionalOffers": [
+        {
+         "promotionalOffers": [
+          {
+           "startDate": "2021-12-09T16:00:00.000Z",
+           "endDate": "2021-12-16T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE",
+            "discountPercentage": 0
+           }
+          }
+         ]
+        }
+       ],
+       "upcomingPromotionalOffers": []
+      }
+     },
+     {
+      "title": "Mystery Game",
+      "id": "a6f6c6bba62d4814bed688325715da36",
+      "namespace": "d5241c76f178492ea1540fce45616757",
+      "description": "Mystery Game (Dec 16)",
+      "effectiveDate": "2099-01-01T00:00:00.000Z",
+      "offerType": "OTHERS",
+      "expiryDate": null,
+      "status": "ACTIVE",
+      "isCodeRedemptionOnly": true,
+      "keyImages": [
+       {
+        "type": "VaultClosed",
+        "url": "https://cdn1.epicgames.com/offer/d5241c76f178492ea1540fce45616757/EGS_15DaysofGames_wrapped_1920x1080_day01_v02_1920x1080-7163bbb436a93dc9ca739386ad6e36e0"
+       }
+      ],
+      "seller": {
+       "id": "o-ufmrk5furrrxgsp5tdngefzt5rxdcn",
+       "name": "Epic Dev Test Account"
+      },
+      "productSlug": "[]",
+      "urlSlug": "16mysterygame",
+      "url": null,
+      "items": [
+       {
+        "id": "8341d7c7e4534db7848cc428aa4cbe5a",
+        "namespace": "d5241c76f178492ea1540fce45616757"
+       }
+      ],
+      "customAttributes": [
+       {
+        "key": "com.epicgames.app.freegames.vault.close",
+        "value": "[]"
+       },
+       {
+        "key": "com.epicgames.app.freegames.vault.slug",
+        "value": "free-games"
+       },
+       {
+        "key": "publisherName",
+        "value": "[]"
+       }
+      ],
+      "categories": [
+       {
+        "path": "freegames/vaulted"
+       },
+       {
+        "path": "freegames"
+       }
+      ],
+      "tags": [],
+      "catalogNs": {
+       "mappings": []
+      },
+      "offerMappings": [],
+      "price": {
+       "totalPrice": {
+        "discountPrice": 0,
+        "originalPrice": 0,
+        "voucherDiscount": 0,
+        "discount": 0,
+        "currencyCode": "EUR",
+        "currencyInfo": {
+         "decimals": 2
+        },
+        "fmtPrice": {
+         "originalPrice": "0",
+         "discountPrice": "0",
+         "intermediatePrice": "0"
+        }
+       },
+       "lineOffers": [
+        {
+         "appliedRules": []
+        }
+       ]
+      },
+      "promotions": {
+       "promotionalOffers": [],
+       "upcomingPromotionalOffers": [
+        {
+         "promotionalOffers": [
+          {
+           "startDate": "2021-12-16T16:00:00.000Z",
+           "endDate": "2021-12-17T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE",
+            "discountPercentage": 0
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "title": "The Spectrum Retreat",
+      "id": "2cb68a86262b4e0a91dbe0625cbbb242",
+      "namespace": "32ef234417314b65a4f76041b684f4d0",
+      "description": "Check-in to The Spectrum Retreat for a stay you won’t for...",
+      "effectiveDate": "2021-07-01T15:00:00.000Z",
+      "offerType": "BASE_GAME",
+      "expiryDate": null,
+      "status": "ACTIVE",
+      "isCodeRedemptionOnly": false,
+      "keyImages": [
+       {
+        "type": "CodeRedemption_340x440",
+        "url": "https://cdn1.epicgames.com/salesEvent/salesEvent/bf525c62-bc8c-4a51-9d30-799186ab1293_1200x1600-166b997f74a0f926ffe562d8b3dc67b9"
+       }
+      ],
+      "seller": {
+       "id": "o-fbx9l7z95axq9s73trhbttadbareuq",
+       "name": "Ripstone Ltd"
+      },
+      "productSlug": "the-spectrum-retreat",
+      "urlSlug": "capsicum-general-audience",
+      "url": null,
+      "items": [
+       {
+        "id": "7a643c21ff114df8a553a3685ae5f5e7",
+        "namespace": "32ef234417314b65a4f76041b684f4d0"
+       }
+      ],
+      "customAttributes": [
+       {
+        "key": "com.epicgames.app.blacklist",
+        "value": "[]"
+       },
+       {
+        "key": "publisherName",
+        "value": "Ripstone Ltd"
+       },
+       {
+        "key": "developerName",
+        "value": "Dan Smith"
+       }
+      ],
+      "categories": [
+       {
+        "path": "freegames"
+       },
+       {
+        "path": "games"
+       }
+      ],
+      "tags": [
+       {
+        "id": "1298"
+       }
+      ],
+      "catalogNs": {
+       "mappings": [
+        {
+         "pageSlug": "the-spectrum-retreat",
+         "pageType": "productHome"
+        }
+       ]
+      },
+      "offerMappings": [],
+      "price": {
+       "totalPrice": {
+        "discountPrice": 519,
+        "originalPrice": 1299,
+        "voucherDiscount": 0,
+        "discount": 780,
+        "currencyCode": "EUR",
+        "currencyInfo": {
+         "decimals": 2
+        },
+        "fmtPrice": {
+         "originalPrice": "€12.99",
+         "discountPrice": "€5.19",
+         "intermediatePrice": "€5.19"
+        }
+       },
+       "lineOffers": [
+        {
+         "appliedRules": [
+          {
+           "id": "c7606c4097e347928eec94570b225f41",
+           "endDate": "2021-12-11T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      "promotions": {
+       "promotionalOffers": [
+        {
+         "promotionalOffers": [
+          {
+           "startDate": "2021-12-09T16:00:00.000Z",
+           "endDate": "2021-12-11T16:00:00.000Z",
+           "discountSetting": {
+            "discountType": "PERCENTAGE",
+            "discountPercentage": 40
+           }
+          }
+         ]
+        }
+       ],
+       "upcomingPromotionalOffers": []
+      }
+     },
+     {
+      "title": "Rogue Company",
+      "id": "36bfbc7a0b664a2891c68dc947922469",
+      "namespace": "933ada2ec45e4184ae840d64c99e0ba9",
+      "description": "The world needs saving and only the best of the best can ...",
+      "effectiveDate": "2020-09-30T15:00:00.000Z",
+      "offerType": "BASE_GAME",
+      "expiryDate": null,
+      "status": "ACTIVE",
+      "isCodeRedemptionOnly": false,
+      "keyImages": [
+       {
+        "type": "DieselStoreFrontWide",
+        "url": "https://cdn1.epicgames.com/offer/933ada2ec45e4184ae840d64c99e0ba9/RoCo_EGS_65Kestrel_HeroCarouselImg_1920x1080_1920x1080-39fd126586ba2f42def83384ff307b0f"
+       }
+      ],
+      "seller": {
+       "id": "o-7aklpapnk74p66sqs6hm5byt29wp66",
+       "name": "Hi-Rez Studios"
+      },
+      "productSlug": "rogue-company/home",
+      "urlSlug": "rogue-company",
+      "url": null,
+      "items": [
+       {
+        "id": "167fe4a0caee4da689193e3e12af241e",
+        "namespace": "933ada2ec45e4184ae840d64c99e0ba9"
+       }
+      ],
+      "customAttributes": [
+       {
+        "key": "com.epicgames.app.blacklist",
+        "value": "KR"
+       },
+       {
+        "key": "developerName",
+        "value": "Hi-Rez Studios"
+       },
+       {
+        "key": "com.epicgames.app.productSlug",
+        "value": "rogue-company/home"
+       }
+      ],
+      "categories": [
+       {
+        "path": "freegames"
+       },
+       {
+        "path": "games"
+       }
+      ],
+      "tags": [
+       {
+        "id": "1216"
+       }
+      ],
+      "catalogNs": {
+       "mappings": [
+        {
+         "pageSlug": "rogue-company",
+         "pageType": "productHome"
+        }
+       ]
+      },
+      "offerMappings": [],
+      "price": {
+       "totalPrice": {
+        "discountPrice": 0,
+        "originalPrice": 0,
+        "voucherDiscount": 0,
+        "discount": 0,
+        "currencyCode": "EUR",
+        "currencyInfo": {
+         "decimals": 2
+        },
+        "fmtPrice": {
+         "originalPrice": "0",
+         "discountPrice": "0",
+         "intermediatePrice": "0"
+        }
+       },
+       "lineOffers": [
+        {
+         "appliedRules": []
+        }
+       ]
+      },
+      "promotions": null
+     }
+    ],
+    "paging": {
+     "count": 1000,
+     "total": 5
+    }
+   }
+  }
+ },
+ "extensions": {}
+}

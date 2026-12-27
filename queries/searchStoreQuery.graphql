@@ -1,0 +1,22 @@
+query searchStoreQuery($start: Int!, $country: String!, $locale: String!, $allowCountries: String!) {
+  Catalog {
+    searchStore(onSale: true, priceRange: "[0, 0]", sortBy: "currentPrice", sortDir: "ASC", count: 40, start: $start, country: $country, locale: $locale, allowCountries: $allowCountries) {
+      elements {
+        id
+        namespace
+        title
+        offerType
+        isCodeRedemptionOnly
+        seller { id name }
+        categories { path }
+        catalogNs { mappings { pageSlug pageType } }
+        offerMappings { pageSlug pageType }
+        price(country: $country) {
+          totalPrice { originalPrice discountPrice currencyCode }
+          lineOffers { appliedRules { startDate endDate discountSetting { discountType discountPercentage } } }
+        }
+      }
+      paging { count total }
+    }
+  }
+}

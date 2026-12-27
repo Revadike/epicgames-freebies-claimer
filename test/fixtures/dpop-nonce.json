@@ -1,0 +1,5 @@
+{
+  "error": "use_dpop_nonce",
+  "errorCode": "use_dpop_nonce",
+  "errorMessage": "Authorization server requires nonce in DPoP proof"
+}

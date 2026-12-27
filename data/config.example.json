@@ -1,7 +1,10 @@
 {
-    "appriseUrl": null,
-    "delay": 1440,
-    "loop": false,
-    "notifyIfNoUnclaimedFreebies": false,
-    "options": {}
+  "country": "US",
+  "locale": "en-US",
+  "loop": false,
+  "delay": 1440,
+  "checkForUpdates": true,
+  "webhookUrl": null,
+  "webhookFormat": "json",
+  "notifyIfNoUnclaimedFreebies": false
 }

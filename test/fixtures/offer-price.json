@@ -1,0 +1,15 @@
+{
+  "data": {
+    "Catalog": {
+      "catalogOffer": {
+        "id": "weekly-offer",
+        "title": "Weekly Freebie",
+        "offerType": "BASE_GAME",
+        "isCodeRedemptionOnly": false,
+        "price": {
+          "totalPrice": { "originalPrice": 1999, "discountPrice": 0, "currencyCode": "USD" }
+        }
+      }
+    }
+  }
+}

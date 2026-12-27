@@ -1,0 +1,276 @@
+{
+  "data": {
+    "Catalog": {
+      "searchStore": {
+        "elements": [
+          {
+            "id": "weekly-offer",
+            "namespace": "weekly-ns",
+            "title": "Weekly Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "seller": {
+              "id": "o-weekly-studio",
+              "name": "Weekly Studio"
+            },
+            "catalogNs": {
+              "mappings": [
+                {
+                  "pageSlug": "weekly-freebie",
+                  "pageType": "productHome"
+                }
+              ]
+            },
+            "price": {
+              "totalPrice": {
+                "originalPrice": 1999,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "bundle-offer",
+            "namespace": "bundle-ns",
+            "title": "Free Bundle",
+            "offerType": "BUNDLE",
+            "isCodeRedemptionOnly": false,
+            "offerMappings": [
+              {
+                "pageSlug": "free-bundle",
+                "pageType": "productHome"
+              }
+            ],
+            "price": {
+              "totalPrice": {
+                "originalPrice": 4999,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "startDate": "2026-12-01T00:00:00.000Z",
+                      "endDate": "2026-12-15T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    },
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-30T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    },
+                    {
+                      "startDate": "2026-12-17T00:00:00.000Z",
+                      "endDate": "2026-12-20T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 20
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "timeless-offer",
+            "namespace": "timeless-ns",
+            "title": "Timeless Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "productSlug": "timeless-freebie/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 1499,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": []
+            }
+          },
+          {
+            "id": "dlc-offer",
+            "namespace": "dlc-ns",
+            "title": "Free DLC",
+            "offerType": "DLC",
+            "productSlug": "free-dlc/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 499,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "others-offer",
+            "namespace": "others-ns",
+            "title": "Wrapper",
+            "offerType": "OTHERS",
+            "productSlug": "wrapper/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 0,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "code-only-offer",
+            "namespace": "code-ns",
+            "title": "Code Only",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": true,
+            "productSlug": "code-only/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 999,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "zero-original-offer",
+            "namespace": "zero-ns",
+            "title": "Already Free",
+            "offerType": "BASE_GAME",
+            "productSlug": "already-free/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 0,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "paid-offer",
+            "namespace": "paid-ns",
+            "title": "Discounted",
+            "offerType": "BASE_GAME",
+            "productSlug": "discounted/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 1999,
+                "discountPrice": 499,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "mobile-offer",
+            "namespace": "mobile-ns",
+            "title": "Mobile Game",
+            "offerType": "BASE_GAME",
+            "productSlug": "mobile-game-android-free/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 999,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "expired-offer",
+            "namespace": "expired-ns",
+            "title": "Expired Sale",
+            "offerType": "BASE_GAME",
+            "productSlug": "expired-sale/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 999,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "startDate": "2026-12-01T00:00:00.000Z",
+                      "endDate": "2026-12-10T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "addon-offer",
+            "namespace": "addon-ns",
+            "title": "Free Add-on",
+            "offerType": "ADD_ON",
+            "isCodeRedemptionOnly": false,
+            "productSlug": "free-add-on/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 299,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              }
+            }
+          },
+          {
+            "id": "enddate-only-offer",
+            "namespace": "enddate-ns",
+            "title": "Enddate Only Freebie",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "productSlug": "enddate-only-freebie/home",
+            "price": {
+              "totalPrice": {
+                "originalPrice": 1299,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "endDate": "2026-12-30T00:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "paging": {
+          "count": 12,
+          "total": 12
+        }
+      }
+    }
+  }
+}

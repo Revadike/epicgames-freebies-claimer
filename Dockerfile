@@ -1,30 +1,22 @@
-# Builder stage
-FROM node:16-alpine3.12 as builder
-# Install dependencies for building node modules
-# python3, g++, make: required by node-gyp
-# git: required by npm
+# syntax=docker/dockerfile:1
+
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
-COPY ./package.json ./package.json
-RUN apk add --no-cache --virtual build-deps \
-    python3=~3.8 \
-    make=~4.3 \
-    g++=~9.3 \
-    git=~2.26 \
-    && npm install --only=production \
-    && apk del build-deps
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build
 
-# App stage
-FROM node:16-alpine3.12 as app
-
-# Install apprise
-RUN apk add --no-cache \
-    python3=~3.8 \
-    py3-pip=~20.1 \
-    py3-cryptography=~2.9 \
-    && pip3 --no-cache-dir install apprise==0.9.6
-
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
+ENV NODE_ENV=production
 WORKDIR /app
-COPY . /app
-COPY --from=builder /app/node_modules ./node_modules
-
-CMD ["npm", "start", "--no-update-notifier"]
+COPY package.json ./
+COPY --from=build /app/dist ./dist
+COPY queries ./queries
+COPY data/config.example.json ./data/config.example.json
+RUN mkdir -p /app/data && chown node:node /app /app/data
+ENV EFC_DATA_DIR=/app/data
+USER node
+VOLUME ["/app/data"]
+ENTRYPOINT ["node", "dist/cli.js"]

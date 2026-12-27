@@ -1,0 +1,399 @@
+{
+  "data": {
+    "Catalog": {
+      "searchStore": {
+        "elements": [
+          {
+            "title": "Into The Breach",
+            "id": "a08681e2143d4c218167e45d76db8de0",
+            "namespace": "5c0d568c71174cff8026db2606771d96",
+            "description": "Into The Breach",
+            "effectiveDate": "2019-12-19T16:00:00.000Z",
+            "keyImages": [
+              {
+                "type": "DieselStoreFrontWide",
+                "url": "https://cdn1.epicgames.com/undefined/offer/EGS_SubsetGames_IntotheBreach_S1-2560x1440-dba55f96ffe7af34552ed2215f921bdc.jpg"
+              }
+            ],
+            "seller": {
+              "id": "o-y2xjbnp5qy433qzldqbvncb3n8z3l6",
+              "name": "Subset Games"
+            },
+            "productSlug": "into-the-breach/home",
+            "urlSlug": "blobfishgeneralaudience",
+            "url": null,
+            "items": [
+              {
+                "id": "2b19e544e510468a96a4f918a00d52e9",
+                "namespace": "5c0d568c71174cff8026db2606771d96"
+              }
+            ],
+            "customAttributes": [
+              {
+                "key": "com.epicgames.app.blacklist",
+                "value": "{}"
+              },
+              {
+                "key": "publisherName",
+                "value": "Subset Games"
+              },
+              {
+                "key": "com.epicgames.app.productSlug",
+                "value": "into-the-breach/home"
+              }
+            ],
+            "categories": [
+              {
+                "path": "freegames"
+              },
+              {
+                "path": "games"
+              }
+            ],
+            "tags": [
+              {
+                "id": "1370"
+              }
+            ],
+            "price": {
+              "totalPrice": {
+                "discountPrice": 1499,
+                "originalPrice": 1499,
+                "voucherDiscount": 0,
+                "discount": 0,
+                "currencyCode": "USD",
+                "currencyInfo": {
+                  "decimals": 2
+                },
+                "fmtPrice": {
+                  "originalPrice": "$14.99",
+                  "discountPrice": "$14.99",
+                  "intermediatePrice": "$14.99"
+                }
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": []
+                }
+              ]
+            },
+            "promotions": {
+              "promotionalOffers": [],
+              "upcomingPromotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2020-09-10T15:00:00.000Z",
+                      "endDate": "2020-09-24T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 50
+                      }
+                    },
+                    {
+                      "startDate": "2020-09-03T15:00:00.000Z",
+                      "endDate": "2020-09-10T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Shadowrun Collection",
+            "id": "c5cb60ecc6554c6a8d9a682b87ab04bb",
+            "namespace": "bd8a7e894699493fb21503837f7b66c5",
+            "description": "Shadowrun Collection",
+            "effectiveDate": "2020-08-27T15:00:00.000Z",
+            "keyImages": [
+              {
+                "type": "OfferImageWide",
+                "url": "https://cdn1.epicgames.com/undefined/offer/Landscape Image_Shadowcoll-2560x1440-6418de83cb9ac99fc8eeb574ea65aac3.jpg"
+              }
+            ],
+            "seller": {
+              "id": "o-tjvfg6rejs6h86qa7k9aa64rrgbxxb",
+              "name": "Paradox Interactive"
+            },
+            "productSlug": "shadowrun-collection",
+            "urlSlug": "shadowrun-collection",
+            "url": null,
+            "items": [
+              {
+                "id": "794469cd9a0441b58330e74458640d03",
+                "namespace": "0d66818e2304485f8dc3ae90c8b622b4"
+              },
+              {
+                "id": "1f469cce8b4945ca87411bbc36880080",
+                "namespace": "805a1b31b65f4c3db221ab242f894482"
+              },
+              {
+                "id": "be5db329712c4b4f8b4094a4c0003408",
+                "namespace": "a8400ce7530e4479b32dcaf0e92fce57"
+              }
+            ],
+            "customAttributes": [
+              {
+                "key": "com.epicgames.app.blacklist",
+                "value": "[]"
+              },
+              {
+                "key": "publisherName",
+                "value": "Paradox Interactive"
+              },
+              {
+                "key": "developerName",
+                "value": "Harebrained Schemes"
+              }
+            ],
+            "categories": [
+              {
+                "path": "bundles"
+              },
+              {
+                "path": "freegames"
+              }
+            ],
+            "tags": [
+              {
+                "id": "1216"
+              }
+            ],
+            "price": {
+              "totalPrice": {
+                "discountPrice": 0,
+                "originalPrice": 4999,
+                "voucherDiscount": 0,
+                "discount": 4999,
+                "currencyCode": "USD",
+                "currencyInfo": {
+                  "decimals": 2
+                },
+                "fmtPrice": {
+                  "originalPrice": "$49.99",
+                  "discountPrice": "0",
+                  "intermediatePrice": "0"
+                }
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "id": "2a5cee52f133463c8f6cb94b32893cc8",
+                      "endDate": "2020-09-03T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2020-08-27T15:00:00.000Z",
+                      "endDate": "2020-09-03T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ],
+              "upcomingPromotionalOffers": []
+            }
+          },
+          {
+            "title": "3 out of 10, EP 4: \"Thank You For Being An Asset\"",
+            "id": "00ae234a8e4a4a80b6b3c124ae738372",
+            "namespace": "d6a3cae34c5d4562832610b5b8664576",
+            "description": "3 out of 10, EP 4: \"Thank You For Being An Asset\"",
+            "effectiveDate": "2020-08-27T15:00:00.000Z",
+            "keyImages": [
+              {
+                "type": "OfferImageWide",
+                "url": "https://cdn1.epicgames.com/d6a3cae34c5d4562832610b5b8664576/offer/EGS_3outof10EP4ThankYouForBeingAnAsset_TerriblePostureGamesInc_S1-2560x1440-fcaf73701007096c6abc01415788d4c3.jpg"
+              }
+            ],
+            "seller": {
+              "id": "o-2yllrrr7vufkhal9nk3cswwgug977c",
+              "name": "Terrible Posture Games, Inc."
+            },
+            "productSlug": "3-out-of-10-ep-4",
+            "urlSlug": "3-out-of-10-ep",
+            "url": null,
+            "items": [
+              {
+                "id": "821516f0ed8448b89b7fe0e1e4628e03",
+                "namespace": "d6a3cae34c5d4562832610b5b8664576"
+              }
+            ],
+            "customAttributes": [
+              {
+                "key": "com.epicgames.app.blacklist",
+                "value": "KR"
+              },
+              {
+                "key": "developerName",
+                "value": "Terrible Posture Games, Inc."
+              },
+              {
+                "key": "com.epicgames.app.productSlug",
+                "value": "3-out-of-10-ep-4"
+              }
+            ],
+            "categories": [
+              {
+                "path": "freegames"
+              },
+              {
+                "path": "games"
+              }
+            ],
+            "tags": [
+              {
+                "id": "1381"
+              }
+            ],
+            "price": {
+              "totalPrice": {
+                "discountPrice": 0,
+                "originalPrice": 0,
+                "voucherDiscount": 0,
+                "discount": 0,
+                "currencyCode": "USD",
+                "currencyInfo": {
+                  "decimals": 2
+                },
+                "fmtPrice": {
+                  "originalPrice": "0",
+                  "discountPrice": "0",
+                  "intermediatePrice": "0"
+                }
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": []
+                }
+              ]
+            },
+            "promotions": null
+          },
+          {
+            "title": "HITMAN",
+            "id": "e8efad3d47a14284867fef2c347c321d",
+            "namespace": "3c06b15a8a2845c0b725d4f952fe00aa",
+            "description": "HITMAN",
+            "effectiveDate": "2020-08-27T15:00:00.000Z",
+            "keyImages": [
+              {
+                "type": "OfferImageWide",
+                "url": "https://cdn1.epicgames.com/3c06b15a8a2845c0b725d4f952fe00aa/offer/EGS_IOInteractiveAS_HITMANTheCompleteFirstSeason_S3-1360x766-6becb0825ddf48b1511a6f8e9be02f9f.jpg"
+              }
+            ],
+            "seller": {
+              "id": "o-ank8fbh38u9uzqbag2a5yt5xexb4yr",
+              "name": "IO Interactive"
+            },
+            "productSlug": "hitman/standard-edition",
+            "urlSlug": "hitman-standard",
+            "url": null,
+            "items": [
+              {
+                "id": "0a73eaedcac84bd28b567dbec764c5cb",
+                "namespace": "3c06b15a8a2845c0b725d4f952fe00aa"
+              }
+            ],
+            "customAttributes": [
+              {
+                "key": "com.epicgames.app.blacklist",
+                "value": "[]"
+              },
+              {
+                "key": "developerName",
+                "value": "IO Interactive"
+              },
+              {
+                "key": "com.epicgames.app.productSlug",
+                "value": "hitman/standard-edition"
+              }
+            ],
+            "categories": [
+              {
+                "path": "freegames"
+              },
+              {
+                "path": "games"
+              }
+            ],
+            "tags": [
+              {
+                "id": "1216"
+              }
+            ],
+            "price": {
+              "totalPrice": {
+                "discountPrice": 0,
+                "originalPrice": 5999,
+                "voucherDiscount": 0,
+                "discount": 5999,
+                "currencyCode": "USD",
+                "currencyInfo": {
+                  "decimals": 2
+                },
+                "fmtPrice": {
+                  "originalPrice": "$59.99",
+                  "discountPrice": "0",
+                  "intermediatePrice": "0"
+                }
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "id": "2d600b05f5d64833aa24faee7406da58",
+                      "endDate": "2020-09-03T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "promotions": {
+              "promotionalOffers": [
+                {
+                  "promotionalOffers": [
+                    {
+                      "startDate": "2020-08-27T15:00:00.000Z",
+                      "endDate": "2020-09-03T15:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ],
+              "upcomingPromotionalOffers": []
+            }
+          }
+        ],
+        "paging": {
+          "count": 1000,
+          "total": 4
+        }
+      }
+    }
+  },
+  "extensions": {}
+}

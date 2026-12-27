@@ -1,0 +1,10 @@
+{
+  "weekly-offer": {
+    "id": "weekly-offer",
+    "items": [
+      { "id": "cat-weekly", "namespace": "weekly-ns" },
+      { "id": "cat-other", "namespace": "other-ns" },
+      { "id": "cat-weekly", "namespace": "weekly-ns" }
+    ]
+  }
+}
