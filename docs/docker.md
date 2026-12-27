@@ -1,6 +1,6 @@
 # Docker
 
-The repository includes a multi-stage `Dockerfile` based on `node:26-alpine`. The build stage installs dev tooling and compiles TypeScript; the runtime image contains only Node.js, `package.json`, the compiled `dist/`, the `queries/` GraphQL assets, and `data/config.example.json`, and runs as the non-root `node` user. No Python, Apprise, or git is installed.
+The repository includes a multi-stage `Dockerfile` based on `node:26-alpine`. The build stage installs dev tooling and compiles TypeScript; the runtime image contains only Node.js, `package.json`, the compiled `dist/`, and `data/config.example.json`, and runs as the non-root `node` user. No Python, Apprise, or git is installed.
 
 ## Build the image
 

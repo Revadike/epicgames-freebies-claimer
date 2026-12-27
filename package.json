@@ -50,8 +50,7 @@
     "epicgames-freebies-claimer": "./dist/cli.js"
   },
   "files": [
-    "dist",
-    "queries"
+    "dist"
   ],
   "engines": {
     "node": ">=26"

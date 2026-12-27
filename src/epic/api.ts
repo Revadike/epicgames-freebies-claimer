@@ -1,21 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { errorMessage, httpError } from '../errors.ts';
 import { DEFAULT_RETRY_DELAYS, request, requestJson } from '../http.ts';
 import type { CatalogOffer, CatalogOffersResponse, DiscoverOptions, Discovery, Entitlement, FreeGame, GraphQlResponse, OfferPrice, OfferPriceData, QuickPurchaseResponse, QuickPurchaseResult, SalesData, StoreOffer, StoreResponse } from '../types.ts';
 import { API_UA, CATALOG_BASE, ENTITLEMENT_BASE, ENTITLEMENT_PAGE_SIZE, FREE_GAMES_URL, MAX_SALES_PAGES, PURCHASE_BASE, PURCHASE_TIMEOUT_MS, SALES_PAGE_SIZE, STORE_GRAPHQL_URL, STORE_UA } from './constants.ts';
 import { mergeGames, parseFeed, parseSales } from './promotions.ts';
-
-const queries = new Map<string, Promise<string>>();
-
-const readQuery = (name: string): Promise<string> => {
-  let query = queries.get(name);
-  if (!query) {
-    query = readFile(new URL(`../../queries/${name}`, import.meta.url), 'utf8');
-    queries.set(name, query);
-  }
-
-  return query;
-};
+import { CATALOG_OFFER_QUERY, SEARCH_STORE_QUERY } from './queries.ts';
 
 const graphql = async <T>(operationName: string, query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<T> => {
   const response = await requestJson<GraphQlResponse<T>>(STORE_GRAPHQL_URL, {
@@ -47,8 +35,7 @@ const graphql = async <T>(operationName: string, query: string, variables: Recor
 
 // Fetch one page of 100%-off offers from the store GraphQL API.
 const salesQuery = async (country: string, locale: string, start: number, signal?: AbortSignal): Promise<SalesData> => {
-  const query = await readQuery('searchStoreQuery.graphql');
-  const data = await graphql<SalesData>('searchStoreQuery', query, { start, country, locale, allowCountries: country }, signal);
+  const data = await graphql<SalesData>('searchStoreQuery', SEARCH_STORE_QUERY, { start, country, locale, allowCountries: country }, signal);
   if (!Array.isArray(data.Catalog?.searchStore?.elements)) {
     throw new Error('Unexpected store response: missing Catalog.searchStore.elements array');
   }
@@ -58,8 +45,7 @@ const salesQuery = async (country: string, locale: string, start: number, signal
 
 // Fetch the current store price for a catalog offer.
 const offerPriceQuery = async (namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPriceData> => {
-  const query = await readQuery('catalogOfferQuery.graphql');
-  return graphql<OfferPriceData>('catalogOfferQuery', query, { namespace, id: offerId, country }, signal);
+  return graphql<OfferPriceData>('catalogOfferQuery', CATALOG_OFFER_QUERY, { namespace, id: offerId, country }, signal);
 };
 
 const fetchFeed = async (country: string, locale: string, now: Date, signal?: AbortSignal): Promise<{ active: FreeGame[]; upcoming: FreeGame[] }> => {

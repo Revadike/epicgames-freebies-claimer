@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "GraphQL.vscode-graphql-syntax",
+    "dbaeumer.vscode-eslint",
+    "EditorConfig.EditorConfig",
+    "fallow-rs.fallow-vscode"
+  ]
+}

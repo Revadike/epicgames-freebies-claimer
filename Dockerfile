@@ -13,7 +13,6 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json ./
 COPY --from=build /app/dist ./dist
-COPY queries ./queries
 COPY data/config.example.json ./data/config.example.json
 RUN mkdir -p /app/data && chown node:node /app /app/data
 USER node
