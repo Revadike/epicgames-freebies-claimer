@@ -1,65 +1,43 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import {
   accountLabel,
   maskAccountId,
   resolveAccount,
   selectAccounts
 } from '../src/accounts.ts';
-import { createLogger, errorMessage } from '../src/logger.ts';
+import { errorMessage } from '../src/errors.ts';
+import { createLogger } from '../src/logger.ts';
 import {
   applySession,
   DEFAULT_CONFIG,
   getDataDir,
   loadAccounts,
   loadConfig,
-  saveAccounts,
-  setDataDir
+  saveAccounts
 } from '../src/storage.ts';
+import { makeSession, useTempDataDir } from './helpers.ts';
 import type { Accounts, AccountSession } from '../src/types.ts';
-
-const makeSession = (overrides: Partial<AccountSession> = {}): AccountSession => ({
-  email: 'player@example.test',
-  displayName: 'Player',
-  country: 'US',
-  locale: 'en-US',
-  accessToken: 'access',
-  refreshToken: 'refresh',
-  expiresAt: '2030-01-01T00:00:00.000Z',
-  refreshExpiresAt: '2031-01-01T00:00:00.000Z',
-  dpopPrivateKey: 'pem-key',
-  ...overrides
-});
 
 const ANSI_ESCAPE = String.fromCharCode(27);
 const stripAnsi = (value: string): string => value.replace(new RegExp(`${ANSI_ESCAPE}\\[[0-9;]*m`, 'g'), '');
 
 describe('config storage', () => {
-  let tempDir = '';
-
-  beforeEach(async () => {
-    tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-config-'));
-    setDataDir(tempDir);
-  });
-
-  afterEach(async () => {
-    setDataDir(undefined);
-    await rm(tempDir, { recursive: true, force: true });
-  });
+  const temp = useTempDataDir('efc-config-');
 
   it('creates and returns defaults when config.json is missing', async () => {
     const config = await loadConfig();
     assert.deepEqual(config, DEFAULT_CONFIG);
-    assert.equal(getDataDir(), tempDir);
-    const stored = JSON.parse(await readFile(join(tempDir, 'config.json'), 'utf8')) as unknown;
+    assert.equal(getDataDir(), temp.path);
+    const stored = JSON.parse(await readFile(join(temp.path, 'config.json'), 'utf8')) as unknown;
     assert.deepEqual(stored, DEFAULT_CONFIG);
   });
 
   it('merges partial config files with defaults', async () => {
     await writeFile(
-      join(tempDir, 'config.json'),
+      join(temp.path, 'config.json'),
       JSON.stringify({
         country: 'NL',
         locale: 'nl-NL',
@@ -70,7 +48,8 @@ describe('config storage', () => {
       }),
       'utf8'
     );
-    const config = await loadConfig();
+    const warnings: string[] = [];
+    const config = await loadConfig({ warn: (message) => warnings.push(message) });
     assert.equal(config.country, 'NL');
     assert.equal(config.locale, 'nl-NL');
     assert.equal(config.delay, 30);
@@ -79,6 +58,41 @@ describe('config storage', () => {
     assert.equal(config.notifyIfNoUnclaimedFreebies, true);
     assert.equal(config.loop, DEFAULT_CONFIG.loop);
     assert.equal(config.checkForUpdates, DEFAULT_CONFIG.checkForUpdates);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('falls back to defaults with warnings for invalid config values', async () => {
+    await writeFile(
+      join(temp.path, 'config.json'),
+      JSON.stringify({
+        country: '',
+        locale: 42,
+        loop: 'yes',
+        delay: 0,
+        checkForUpdates: 'no',
+        webhookUrl: 123,
+        webhookFormat: 'xml',
+        notifyIfNoUnclaimedFreebies: 'true',
+        extra: 'ignored'
+      }),
+      'utf8'
+    );
+    const warnings: string[] = [];
+    const config = await loadConfig({ warn: (message) => warnings.push(message) });
+    assert.deepEqual(config, DEFAULT_CONFIG);
+    assert.equal(warnings.length, 8);
+    for (const field of ['country', 'locale', 'loop', 'delay', 'checkForUpdates', 'webhookUrl', 'webhookFormat', 'notifyIfNoUnclaimedFreebies']) {
+      assert.ok(warnings.some((warning) => warning.includes(`"${field}"`)), `expected warning for ${field}`);
+    }
+    assert.equal(warnings.join('\n').includes('extra'), false);
+  });
+
+  it('falls back to defaults with a warning when config.json is not an object', async () => {
+    await writeFile(join(temp.path, 'config.json'), '[]', 'utf8');
+    const warnings: string[] = [];
+    assert.deepEqual(await loadConfig({ warn: (message) => warnings.push(message) }), DEFAULT_CONFIG);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0] ?? '', /must contain a JSON object/);
   });
 
   it('keeps data/config.example.json in sync with DEFAULT_CONFIG keys and values', async () => {
@@ -91,7 +105,7 @@ describe('config storage', () => {
 
   it('loads missing accounts as empty and rejects malformed account files', async () => {
     assert.deepEqual(await loadAccounts(), {});
-    await writeFile(join(tempDir, 'accounts.json'), '{bad', 'utf8');
+    await writeFile(join(temp.path, 'accounts.json'), '{bad', 'utf8');
     await assert.rejects(loadAccounts());
   });
 
@@ -99,7 +113,7 @@ describe('config storage', () => {
     const accounts: Accounts = { 'acct-123456': makeSession() };
     await saveAccounts(accounts);
     assert.deepEqual(await loadAccounts(), accounts);
-    const files = await readdir(tempDir);
+    const files = await readdir(temp.path);
     assert.ok(files.includes('accounts.json'));
     assert.equal(files.some((name) => name.endsWith('.tmp')), false);
   });
@@ -109,7 +123,7 @@ describe('config storage', () => {
     const accounts: Accounts = { 'acct-123456': session };
     const changed = await applySession(accounts, 'acct-123456', { ...session });
     assert.equal(changed, false);
-    await assert.rejects(access(join(tempDir, 'accounts.json')), { code: 'ENOENT' });
+    await assert.rejects(access(join(temp.path, 'accounts.json')), { code: 'ENOENT' });
   });
 
   it('applySession persists rotated tokens while preserving metadata', async () => {
@@ -168,15 +182,7 @@ describe('config storage', () => {
 });
 
 describe('logger', () => {
-  let tempDir = '';
-
-  beforeEach(async () => {
-    tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-logger-'));
-  });
-
-  afterEach(async () => {
-    await rm(tempDir, { recursive: true, force: true });
-  });
+  const temp = useTempDataDir('efc-logger-');
 
   it('extracts messages from errors and thrown values', () => {
     assert.equal(errorMessage(new Error('boom')), 'boom');
@@ -203,14 +209,22 @@ describe('logger', () => {
     assert.match(errorLine, /\| ERROR \| broken$/);
   });
 
+  it('stays console-only without a log directory or path', async (context) => {
+    const info = context.mock.method(console, 'info', () => {});
+    const logger = createLogger();
+    logger.info('console only');
+    await logger.flush();
+    assert.equal(info.mock.callCount(), 1);
+  });
+
   it('appends daily logs under the data directory', async (context) => {
     context.mock.method(console, 'info', () => {});
     const now = new Date();
     const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    const logger = createLogger({ logDir: tempDir });
+    const logger = createLogger({ logDir: temp.path });
     logger.info('daily');
     await logger.flush();
-    const logPath = join(tempDir, `${stamp}.log`);
+    const logPath = join(temp.path, `${stamp}.log`);
     assert.match(await readFile(logPath, 'utf8'), /\| INFO\s+\| daily$/m);
   });
 
@@ -218,7 +232,7 @@ describe('logger', () => {
     context.mock.method(console, 'info', () => {});
     context.mock.method(console, 'warn', () => {});
     context.mock.method(console, 'error', () => {});
-    const logPath = join(tempDir, 'claimer.log');
+    const logPath = join(temp.path, 'claimer.log');
     const logger = createLogger({ logPath });
     logger.info('first');
     logger.warn('second');
@@ -231,7 +245,7 @@ describe('logger', () => {
     assert.match(lines[2] ?? '', /\| ERROR \| third$/);
     assert.equal(lines.some((line) => line.includes('\x1b[')), false);
 
-    const disabledPath = join(tempDir, 'disabled.log');
+    const disabledPath = join(temp.path, 'disabled.log');
     const disabled = createLogger({ file: false, logPath: disabledPath });
     disabled.info('no file');
     await disabled.flush();
@@ -240,7 +254,7 @@ describe('logger', () => {
 
   it('swallows log file write failures', async (context) => {
     context.mock.method(console, 'info', () => {});
-    const logger = createLogger({ logPath: join(tempDir, 'missing', 'claimer.log') });
+    const logger = createLogger({ logPath: join(temp.path, 'missing', 'claimer.log') });
     assert.doesNotThrow(() => logger.info('swallowed'));
     await assert.doesNotReject(logger.flush());
   });

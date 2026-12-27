@@ -2,24 +2,11 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { PassThrough, Readable } from 'node:stream';
 import { describe, it } from 'node:test';
-import { HttpError } from '../src/http.ts';
+import { HttpError } from '../src/errors.ts';
 import { ALT_REDIRECT_URI, CLIENT_ID, REDIRECT_PATH, SCOPES } from '../src/epic/constants.ts';
 import { AuthExpiredError, createDpopProof, ensureFresh, isAuthExpired, login, refresh } from '../src/epic/auth.ts';
 import { parseCallbackUrl, readAltCallback, startLoopback } from '../src/epic/callback.ts';
-import type { AccountSession } from '../src/types.ts';
-
-const makeSession = (overrides: Partial<AccountSession> = {}): AccountSession => ({
-  email: 'player@example.test',
-  displayName: 'Player',
-  country: 'US',
-  locale: 'en-US',
-  accessToken: 'access-token',
-  refreshToken: 'refresh-token',
-  expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  refreshExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-  dpopPrivateKey: 'not-a-real-key',
-  ...overrides
-});
+import { makeSession } from './helpers.ts';
 
 describe('isAuthExpired', () => {
   it('treats AuthExpiredError and HTTP 401 as expired', () => {
@@ -149,6 +136,13 @@ describe('parseCallbackUrl', () => {
     assert.throws(() => parseCallbackUrl(`http://127.0.0.1:34112/wrong?code=x&state=${state}`, state), /path must be \/launcher\/authorized/);
     assert.throws(
       () => parseCallbackUrl(`http://127.0.0.1:4000${REDIRECT_PATH}?code=x&state=${state}`, state, `http://127.0.0.1:34112${REDIRECT_PATH}`),
+      /must use port 34112/
+    );
+  });
+
+  it('rejects a callback URL that omits the port expected by the redirect URI', () => {
+    assert.throws(
+      () => parseCallbackUrl(`http://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`, state, `http://127.0.0.1:34112${REDIRECT_PATH}`),
       /must use port 34112/
     );
   });

@@ -10,12 +10,12 @@ Claim [available free game promotions](https://www.epicgames.com/store/free-game
 ## Quick start
 1. (Optional) ☆ Star this project
 2. Clone or download this repository
-3. (Optional) Copy `data/config.example.json` to `data/config.json` and edit it
+3. (Optional) Copy `data/config.example.json` to `data/config.json` and edit it (or let the first run create defaults)
 4. Run `npm start` and login
 5. Claim freebies and profit!
 
 ## Configuration
-Settings live in `data/config.json`.
+Settings live in `data/config.json`. The file is created with default values when absent. Missing keys use their defaults; invalid values log a warning and fall back to the default for that field (malformed JSON still fails).
 
 | Setting                       | Default   | Description                                                                           |
 | ----------------------------- | --------- | ------------------------------------------------------------------------------------- |

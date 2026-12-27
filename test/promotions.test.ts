@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { mergeGames, normalizeSlug, parseFeed, parseSales } from '../src/epic/promotions.ts';
-import type { FreeGame, StoreOffer, StoreResponse } from '../src/types.ts';
+import { makeGame } from './helpers.ts';
+import type { StoreOffer, StoreResponse } from '../src/types.ts';
 
 const loadFixture = async <T>(name: string): Promise<T> =>
   JSON.parse(await readFile(join(import.meta.dirname, 'fixtures', name), 'utf8')) as T;
@@ -20,23 +21,6 @@ const fixture = (name: string): StoreResponse => {
 };
 
 const offersOf = (name: string): StoreOffer[] => fixture(name).data?.Catalog?.searchStore?.elements ?? [];
-
-const makeGame = (overrides: Partial<FreeGame> = {}): FreeGame => ({
-  title: 'Game',
-  namespace: 'ns',
-  offerId: 'offer',
-  slug: 'game',
-  offerType: 'BASE_GAME',
-  isCodeRedemptionOnly: false,
-  originalPrice: 1999,
-  discountPrice: 0,
-  currencyCode: 'USD',
-  start: '2026-12-17T00:00:00.000Z',
-  end: '2026-12-24T00:00:00.000Z',
-  source: 'feed',
-  catalogItemIds: [],
-  ...overrides
-});
 
 describe('normalizeSlug', () => {
   it('strips /home, slashes, and p/ prefixes and keeps the first segment', () => {

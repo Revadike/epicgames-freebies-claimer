@@ -1,15 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { styleText } from 'node:util';
-import { getDataDir } from './storage.ts';
-
-/**
- * Extract a readable message from an unknown thrown value.
- *
- * @param error - Caught error or arbitrary value.
- * @returns The error message, or the stringified value.
- */
-export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Minimal logger used across the CLI.
@@ -20,12 +11,9 @@ export interface Logger {
   error(message: string): void;
 }
 
-/**
- * Logger with a per-instance flush for queued file writes.
- */
-export type FileLogger = Logger & {
+interface FileLogger extends Logger {
   flush(): Promise<void>;
-};
+}
 
 const LEVELS = {
   info: { label: 'INFO', format: 'green' as const },
@@ -42,22 +30,23 @@ const pad = (value: number): string => String(value).padStart(2, '0');
  *
  * Console output is colored when stdout is a TTY (info green, warn magenta,
  * error red bold); files stay plain. Log lines are appended to a daily file
- * under `<dataDir>/logs/YYYYMMDD.log` unless `file` is false or a custom
- * `logPath` is given. Pass `logDir` to change the daily log directory. Each
- * logger owns its async write queue and can be flushed with `flush()`.
+ * under `logDir` unless `file` is false or a custom `logPath` is given; the CLI
+ * passes `<dataDir>/logs`. Without either option, logging stays console-only.
+ * Each logger owns its async write queue and can be flushed with `flush()`.
  *
  * @param options - Logger settings controlling file logging and log location.
  * @returns A logger with `info`, `warn`, `error`, and `flush` methods.
  *
  * @example
  * ```ts
- * const logger = createLogger();
+ * const logger = createLogger({ logDir: '/tmp/logs' });
  * logger.info('Claim run started');
  * await logger.flush();
  * ```
  */
 export const createLogger = (options: { file?: boolean; logPath?: string; logDir?: string } = {}): FileLogger => {
   const useColor = Boolean(process.stdout.isTTY);
+  const useFile = options.file !== false && Boolean(options.logPath || options.logDir);
   let queue: Promise<void> = Promise.resolve();
   let dirReady: Promise<void> | undefined;
   const enqueue = (task: () => Promise<void>): void => {
@@ -83,16 +72,16 @@ export const createLogger = (options: { file?: boolean; logPath?: string; logDir
       console.error(consoleLine);
     }
 
-    if (options.file === false) {
+    if (!useFile) {
       return;
     }
 
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-    const logPath = options.logPath ?? join(options.logDir ?? join(getDataDir(), 'logs'), `${stamp}.log`);
+    const logPath = options.logPath ?? join(options.logDir ?? '', `${stamp}.log`);
     const createDir = !options.logPath;
     enqueue(async () => {
       if (createDir) {
-        dirReady ??= mkdir(dirname(logPath), { recursive: true })
+        dirReady ??= mkdir(dirname(logPath), { recursive: true, mode: 0o700 })
           .then(() => undefined)
           .catch((error: unknown) => {
             dirReady = undefined;
@@ -101,7 +90,7 @@ export const createLogger = (options: { file?: boolean; logPath?: string; logDir
         await dirReady;
       }
 
-      await appendFile(logPath, `${line}\n`, 'utf8');
+      await appendFile(logPath, `${line}\n`, { encoding: 'utf8', mode: 0o600 });
     });
   };
 

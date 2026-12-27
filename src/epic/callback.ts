@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline';
+import { createInterface } from 'node:readline/promises';
+import { errorMessage } from '../errors.ts';
 import type { CallbackParams } from '../types.ts';
 import { REDIRECT_PATH } from './constants.ts';
 
@@ -10,7 +11,7 @@ import { REDIRECT_PATH } from './constants.ts';
  * @param url - Parsed callback URL.
  * @returns The code, state, and authorization error parameters.
  */
-export const readCallbackParams = (url: URL): CallbackParams => {
+const readCallbackParams = (url: URL): CallbackParams => {
   const error = url.searchParams.get('error') ?? '';
   const description = url.searchParams.get('error_description') ?? '';
   return {
@@ -53,7 +54,8 @@ export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri
   }
 
   const expectedPort = redirectUri ? new URL(redirectUri).port : '';
-  if (expectedPort && url.port && url.port !== expectedPort) {
+  const actualPort = url.port || (url.protocol === 'https:' ? '443' : '80');
+  if (expectedPort && actualPort !== expectedPort) {
     throw new Error(`The callback URL must use port ${expectedPort}`);
   }
 
@@ -158,40 +160,47 @@ export const startLoopback = async (
  * @param timeoutMs - Maximum time to wait for input.
  * @returns The authorization code.
  */
-export const readAltCallback = (
+export const readAltCallback = async (
   stdin: NodeJS.ReadableStream,
   redirectUri: string,
   state: string,
   print: (message: string) => void,
   timeoutMs: number
-): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const lines = createInterface({ input: stdin, terminal: false });
-    const finish = (error?: Error, code?: string): void => {
-      clearTimeout(timer);
-      if (error) {
-        reject(error);
-      } else {
-        resolve(code ?? '');
-      }
-
-      lines.close();
-    };
-    const timer = setTimeout(() => finish(new Error('Timed out waiting for authorization')), timeoutMs);
-    stdin.on('error', (error: Error) => finish(error));
-    lines.on('line', (line) => {
-      try {
-        const callback = parseCallbackUrl(line, state, redirectUri);
-        if (callback.error) {
-          finish(new Error(`Authorization failed: ${callback.error}`));
-          return;
-        }
-
-        print('Authorization callback received.');
-        finish(undefined, callback.code);
-      } catch (error) {
-        print(`${error instanceof Error ? error.message : String(error)} Paste the full callback URL and press Enter.`);
-      }
-    });
-    lines.on('close', () => finish(new Error('Input closed before a callback URL was provided')));
+): Promise<string> => {
+  const lines = createInterface({ input: stdin, terminal: false });
+  let timer: NodeJS.Timeout | undefined;
+  let rejectFailure: (error: Error) => void = () => {};
+  const failure = new Promise<never>((_, reject) => {
+    rejectFailure = reject;
+    timer = setTimeout(() => reject(new Error('Timed out waiting for authorization')), timeoutMs);
   });
+  const onError = (error: Error): void => rejectFailure(error);
+  stdin.once('error', onError);
+  const input = (async (): Promise<string> => {
+    for await (const line of lines) {
+      let callback: CallbackParams;
+      try {
+        callback = parseCallbackUrl(line, state, redirectUri);
+      } catch (error) {
+        print(`${errorMessage(error)} Paste the full callback URL and press Enter.`);
+        continue;
+      }
+
+      if (callback.error) {
+        throw new Error(`Authorization failed: ${callback.error}`);
+      }
+
+      print('Authorization callback received.');
+      return callback.code;
+    }
+
+    throw new Error('Input closed before a callback URL was provided');
+  })();
+  try {
+    return await Promise.race([input, failure]);
+  } finally {
+    clearTimeout(timer);
+    stdin.off('error', onError);
+    lines.close();
+  }
+};

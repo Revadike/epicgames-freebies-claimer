@@ -1,14 +1,17 @@
 #!/usr/bin/env node
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { setTimeout } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { interactiveAccounts, listAccounts, loginAndSave, refreshAccounts, removeAccount } from './accounts.ts';
+import { NO_ACCOUNTS_MESSAGE, accountLabel, listAccounts, loginAndSave, maskSelector, refreshAccounts, removeAccount } from './accounts.ts';
 import { runAccounts } from './claim.ts';
+import { errorMessage } from './errors.ts';
 import { inspect } from './inspect.ts';
-import { createLogger, errorMessage } from './logger.ts';
+import { createLogger } from './logger.ts';
 import type { Logger } from './logger.ts';
 import { sendNotifications } from './notify.ts';
-import { getPackageVersion, loadAccounts, loadConfig, setDataDir } from './storage.ts';
-import type { AccountResult, Config } from './types.ts';
+import { getDataDir, getPackageVersion, loadAccounts, loadConfig, setDataDir } from './storage.ts';
+import type { AccountResult, Accounts, Config } from './types.ts';
 import { checkForUpdate } from './update.ts';
 
 const HELP_TEXT = `EpicGames Freebies Claimer
@@ -33,24 +36,24 @@ Options:
 
 Exit codes: 0 success, 1 error or claim failure, 2 login expired / re-login required.`;
 
-const parseCli = () => {
+export const parseCli = (args: string[]) => {
   try {
     return parseArgs({
-      args: process.argv.slice(2),
+      args,
       options: {
-        'login': { type: 'boolean', default: false },
-        'alt-login': { type: 'boolean', default: false },
-        'interactive': { type: 'boolean', default: false },
-        'list-accounts': { type: 'boolean', default: false },
+        'login': { type: 'boolean' },
+        'alt-login': { type: 'boolean' },
+        'interactive': { type: 'boolean' },
+        'list-accounts': { type: 'boolean' },
         'remove-account': { type: 'string' },
-        'refresh': { type: 'boolean', default: false },
-        'inspect': { type: 'boolean', default: false },
-        'dry-run': { type: 'boolean', default: false },
+        'refresh': { type: 'boolean' },
+        'inspect': { type: 'boolean' },
+        'dry-run': { type: 'boolean' },
         'account': { type: 'string' },
         'data': { type: 'string' },
-        'no-update-check': { type: 'boolean', default: false },
-        'help': { type: 'boolean', default: false },
-        'version': { type: 'boolean', default: false }
+        'no-update-check': { type: 'boolean' },
+        'help': { type: 'boolean' },
+        'version': { type: 'boolean' }
       },
       strict: true,
       allowPositionals: false
@@ -70,7 +73,7 @@ type CliValues = NonNullable<ReturnType<typeof parseCli>>['values'];
  * @param results - Results from a claim run.
  * @returns `2` for expired auth, `1` for errors or failures, otherwise `0`.
  */
-const exitCodeFor = (results: AccountResult[]): number => {
+export const exitCodeFor = (results: AccountResult[]): number => {
   if (results.some((result) => result.authExpired)) {
     return 2;
   }
@@ -82,6 +85,76 @@ const exitCodeFor = (results: AccountResult[]): number => {
   return 0;
 };
 
+const openReader = () => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const lines = rl[Symbol.asyncIterator]();
+  return {
+    ask: async (prompt: string): Promise<string | null> => {
+      process.stdout.write(prompt);
+      const result = await lines.next();
+      return result.done ? null : result.value;
+    },
+    close: (): void => {
+      rl.close();
+    }
+  };
+};
+
+// CLI-edge interactive account menu; kept out of the account domain module.
+const interactiveAccounts = async (
+  accounts: Accounts,
+  options: { altLogin: boolean; print: (message: string) => void }
+): Promise<void> => {
+  const { print } = options;
+  const loginOptions = { print, altLogin: options.altLogin };
+  let reader = openReader();
+  try {
+    for (;;) {
+      const entries = Object.entries(accounts);
+      if (entries.length === 0) {
+        print(NO_ACCOUNTS_MESSAGE);
+      } else {
+        entries.forEach(([accountId, session], index) => {
+          print(`${index + 1}) ${accountLabel(accountId, session)}`);
+        });
+      }
+
+      print('[1] Add account  [2] Remove account  [0] Exit');
+      const answer = await reader.ask('Select an option: ');
+      if (answer === null) {
+        break;
+      }
+
+      const choice = answer.trim().toLowerCase();
+      if (choice === '0' || choice === 'exit') {
+        break;
+      }
+
+      if (choice === '1' || choice === 'add') {
+        // Close the reader so the login flow can read stdin for pasted callbacks.
+        reader.close();
+        await loginAndSave(accounts, loginOptions);
+        reader = openReader();
+      } else if (choice === '2' || choice === 'remove') {
+        const selection = await reader.ask('Account number or selector: ');
+        if (selection === null) {
+          break;
+        }
+
+        const selector = selection.trim();
+        const selected = entries[Number(selector) - 1]?.[0] ?? selector;
+        print((await removeAccount(accounts, selected)) ? 'Account removed' : 'Account not found');
+      } else {
+        print('Unknown option');
+      }
+    }
+  } catch (error) {
+    print(errorMessage(error));
+  } finally {
+    reader.close();
+  }
+};
+
 /**
  * Run the default headless loop with update checks, notifications, and
  * graceful shutdown on SIGINT/SIGTERM.
@@ -91,6 +164,7 @@ const exitCodeFor = (results: AccountResult[]): number => {
  * @param version - Package version string.
  * @param altLogin - Use manual callback URL login on first run.
  * @param selector - Optional account selector.
+ * @returns The highest-severity exit code across completed cycles.
  */
 const runHeadless = async (
   config: Config,
@@ -98,7 +172,7 @@ const runHeadless = async (
   version: string,
   altLogin: boolean,
   selector: string | undefined
-): Promise<void> => {
+): Promise<number> => {
   const controller = new AbortController();
   const stop = (): void => {
     logger.info('Shutdown requested; stopping after the current cycle');
@@ -111,23 +185,27 @@ const runHeadless = async (
   try {
     while (!controller.signal.aborted) {
       logger.info(`Epicgames Freebies Claimer (${version}) by Revadike`);
-      await checkForUpdate(config, logger, version);
+      await checkForUpdate(config, logger, version, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        break;
+      }
+
       const accounts = await loadAccounts();
       if (Object.keys(accounts).length === 0) {
         logger.info('No accounts configured; starting login');
         await loginAndSave(accounts, { altLogin, locale: config.locale, print: logger.info });
         if (Object.keys(accounts).length === 0) {
           logger.error('Login did not store an account');
-          exitCode = 1;
+          exitCode = Math.max(exitCode, 1);
           break;
         }
       }
 
-      const results = await runAccounts(accounts, config, logger, { selector });
+      const results = await runAccounts(accounts, config, logger, { selector, signal: controller.signal });
       const notifications = results.flatMap((result) => result.notifications);
-      await sendNotifications(config, notifications, version, logger);
-      exitCode = exitCodeFor(results);
-      if (!config.loop) {
+      await sendNotifications(config, notifications, version, logger, controller.signal);
+      exitCode = Math.max(exitCode, exitCodeFor(results));
+      if (!config.loop || controller.signal.aborted) {
         break;
       }
 
@@ -143,35 +221,55 @@ const runHeadless = async (
     process.off('SIGTERM', stop);
   }
 
-  process.exitCode = exitCode;
+  return exitCode;
 };
 
-const dispatch = async (values: CliValues, logger: Logger, version: string): Promise<void> => {
+/**
+ * Dispatch parsed CLI flags to the matching command and return its exit code.
+ *
+ * @param values - Parsed CLI flag values.
+ * @param logger - Logger used for command output.
+ * @param version - Package version string.
+ * @returns `0` success, `1` error or claim failure, `2` auth expired.
+ */
+export const dispatch = async (values: CliValues, logger: Logger, version: string): Promise<number> => {
   const altLogin = values['alt-login'] === true;
   const login = values.login === true || altLogin;
   const selector = typeof values.account === 'string' && values.account ? values.account : undefined;
   const removeSelector = typeof values['remove-account'] === 'string' ? values['remove-account'] : undefined;
 
   if (login) {
-    const config = await loadConfig();
+    const config = await loadConfig({ warn: logger.warn });
     const accounts = await loadAccounts();
     await loginAndSave(accounts, { altLogin, locale: config.locale, print: logger.info });
-  } else if (values.interactive === true) {
+    return 0;
+  }
+
+  if (values.interactive === true) {
     const accounts = await loadAccounts();
     await interactiveAccounts(accounts, { altLogin, print: logger.info });
-  } else if (values['list-accounts'] === true) {
+    return 0;
+  }
+
+  if (values['list-accounts'] === true) {
     const accounts = await loadAccounts();
     listAccounts(accounts, logger.info);
-  } else if (values['remove-account'] !== undefined) {
+    return 0;
+  }
+
+  if (values['remove-account'] !== undefined) {
     const accounts = await loadAccounts();
     const removed = removeSelector ? await removeAccount(accounts, removeSelector) : false;
     if (removed) {
       logger.info('Account removed');
-    } else {
-      logger.error(`Account not found: ${removeSelector ?? ''}`);
-      process.exitCode = 1;
+      return 0;
     }
-  } else if (values.refresh === true) {
+
+    logger.error(`Account not found: ${maskSelector(removeSelector ?? '')}`);
+    return 1;
+  }
+
+  if (values.refresh === true) {
     const accounts = await loadAccounts();
     const { refreshed, authExpired, failed } = await refreshAccounts(accounts, selector, logger);
     if (refreshed.length + authExpired.length + failed.length > 0) {
@@ -179,31 +277,37 @@ const dispatch = async (values: CliValues, logger: Logger, version: string): Pro
     }
 
     if (authExpired.length > 0) {
-      process.exitCode = 2;
-    } else if (failed.length > 0) {
-      process.exitCode = 1;
-    }
-  } else if (values.inspect === true || values['dry-run'] === true) {
-    const config = await loadConfig();
-    const accounts = await loadAccounts();
-    const result = await inspect(accounts, config, logger, selector);
-    if (result.authExpired) {
-      process.exitCode = 2;
-    } else if (result.failed) {
-      process.exitCode = 1;
-    }
-  } else {
-    const config = await loadConfig();
-    if (values['no-update-check'] === true) {
-      config.checkForUpdates = false;
+      return 2;
     }
 
-    await runHeadless(config, logger, version, altLogin, selector);
+    return failed.length > 0 ? 1 : 0;
   }
+
+  if (values.inspect === true || values['dry-run'] === true) {
+    const config = await loadConfig({ warn: logger.warn });
+    const accounts = await loadAccounts();
+    const result = await inspect(accounts, config, logger, { selector });
+    if (result.authExpired) {
+      return 2;
+    }
+
+    return result.failed ? 1 : 0;
+  }
+
+  const config = await loadConfig({ warn: logger.warn });
+  if (values['no-update-check'] === true) {
+    config.checkForUpdates = false;
+  }
+
+  return runHeadless(config, logger, version, altLogin, selector);
 };
 
-const parsed = parseCli();
-if (parsed) {
+const main = async (): Promise<void> => {
+  const parsed = parseCli(process.argv.slice(2));
+  if (!parsed) {
+    return;
+  }
+
   const { values } = parsed;
   setDataDir(typeof values.data === 'string' ? values.data : undefined);
   const version = await getPackageVersion();
@@ -212,9 +316,9 @@ if (parsed) {
   } else if (values.version) {
     console.info(version);
   } else {
-    const logger = createLogger();
+    const logger = createLogger({ logDir: join(getDataDir(), 'logs') });
     try {
-      await dispatch(values, logger, version);
+      process.exitCode = await dispatch(values, logger, version);
     } catch (error) {
       logger.error(errorMessage(error));
       process.exitCode = 1;
@@ -222,4 +326,8 @@ if (parsed) {
       await logger.flush();
     }
   }
+};
+
+if (import.meta.main) {
+  await main();
 }

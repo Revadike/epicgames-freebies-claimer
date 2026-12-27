@@ -1,12 +1,15 @@
 import type { KeyObject } from 'node:crypto';
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { HttpError, httpError, request, requestJson } from '../http.ts';
+import { createPrivateKey, createPublicKey, generateKeyPair, hash, randomBytes, sign } from 'node:crypto';
+import { promisify } from 'node:util';
+import { errorMessage, HttpError, httpError } from '../errors.ts';
+import { request, requestJson } from '../http.ts';
 import type { AccountProfile, AccountSession, ExchangeResponse, LoginOptions, LoginResult, TokenResponse } from '../types.ts';
 import { readAltCallback, startLoopback } from './callback.ts';
 import { ACCOUNT_BASE, ALT_REDIRECT_URI, API_UA, CLIENT_ID, CLIENT_SECRET, EXCHANGE_URL, LOGIN_TIMEOUT_MS, SCOPES, TOKEN_TIMEOUT_MS, TOKEN_URL } from './constants.ts';
 
 const AUTH_ERROR_MARKERS = ['invalid_grant', 'invalid_refresh_token', 'invalid_token', 'token_not_found', 'token_revoked', 'access_denied'];
 const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
+const generateKeyPairAsync = promisify(generateKeyPair);
 
 /**
  * Error indicating the stored refresh token or authorization is no longer valid.
@@ -75,6 +78,7 @@ export const createDpopProof = (privateKey: string | KeyObject, method: string, 
 };
 
 interface TokenGrant { accessToken: string; refreshToken: string; accountId: string; displayName: string; expiresAt: string; refreshExpiresAt: string }
+interface TokenResult { grant: TokenGrant; nonce: string }
 
 const resolveExpiry = (value: string | undefined, ttl: number | string | undefined, now: number, fallbackSeconds = 0): string => {
   if (value) {
@@ -88,8 +92,35 @@ const resolveExpiry = (value: string | undefined, ttl: number | string | undefin
   return Number.isFinite(seconds) && seconds > 0 ? new Date(now + seconds * 1000).toISOString() : '';
 };
 
-const tokenRequest = async (params: Record<string, string>, privateKey: KeyObject, nonce: { value: string }): Promise<TokenGrant> => {
+const parseTokenResponse = (text: string): TokenResponse | undefined => {
+  try {
+    return JSON.parse(text) as TokenResponse;
+  } catch {
+    return undefined;
+  }
+};
+
+const isSuccessfulToken = (status: number, data: TokenResponse | undefined): data is TokenResponse & { access_token: string } => {
+  if (status < 200 || status >= 300) {
+    return false;
+  }
+
+  const hasError = data?.error || data?.errorCode || data?.errorMessage || data?.error_description;
+  return !hasError && Boolean(data?.access_token);
+};
+
+const tokenGrant = (data: TokenResponse & { access_token: string }, now: number): TokenGrant => ({
+  accessToken: data.access_token,
+  refreshToken: data.refresh_token ?? '',
+  accountId: data.account_id ?? '',
+  displayName: data.displayName || data.display_name || '',
+  expiresAt: resolveExpiry(data.expires_at, data.expires_in, now, 3600),
+  refreshExpiresAt: resolveExpiry(data.refresh_expires_at, data.refresh_expires_in ?? data.refresh_expires, now)
+});
+
+const tokenRequest = async (params: Record<string, string>, privateKey: KeyObject, dpopNonce = ''): Promise<TokenResult> => {
   const body = new URLSearchParams(params).toString();
+  let nonce = dpopNonce;
   for (let attempt = 0; ; attempt += 1) {
     const response = await request(TOKEN_URL, {
       method: 'POST',
@@ -97,7 +128,7 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
         'Content-Type': 'application/x-www-form-urlencoded',
         'Accept': 'application/json',
         'User-Agent': API_UA,
-        'DPoP': createDpopProof(privateKey, 'POST', TOKEN_URL, nonce.value || undefined),
+        'DPoP': createDpopProof(privateKey, 'POST', TOKEN_URL, nonce || undefined),
         'Authorization': `Basic ${basicAuth}`
       },
       body,
@@ -106,33 +137,15 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
     });
     const header = response.headers['dpop-nonce'];
     const nextNonce = Array.isArray(header) ? header[0] : header;
-    if (nextNonce) {
-      nonce.value = nextNonce;
-    }
-
-    let data: TokenResponse | undefined;
-    try {
-      data = JSON.parse(response.text) as TokenResponse;
-    } catch {
-      data = undefined;
-    }
-
-    const hasError = Boolean(data?.error || data?.errorCode || data?.errorMessage || data?.error_description);
-    if (response.status >= 200 && response.status < 300 && !hasError && data?.access_token) {
-      const now = Date.now();
-      return {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token ?? '',
-        accountId: data.account_id ?? '',
-        displayName: data.displayName || data.display_name || '',
-        expiresAt: resolveExpiry(data.expires_at, data.expires_in, now, 3600),
-        refreshExpiresAt: resolveExpiry(data.refresh_expires_at, data.refresh_expires_in ?? data.refresh_expires, now)
-      };
+    const latestNonce = nextNonce || nonce;
+    const data = parseTokenResponse(response.text);
+    if (isSuccessfulToken(response.status, data)) {
+      return { grant: tokenGrant(data, Date.now()), nonce: latestNonce };
     }
 
     const code = data?.errorCode || data?.error || '';
     if (attempt === 0 && (code === 'use_dpop_nonce' || code === 'invalid_dpop_proof' || nextNonce)) {
-      nonce.value = nextNonce ?? '';
+      nonce = nextNonce ?? '';
       continue;
     }
 
@@ -143,6 +156,42 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
 const fetchProfile = (accessToken: string, accountId: string): Promise<AccountProfile> =>
   requestJson<AccountProfile>(`${ACCOUNT_BASE}/account/api/public/account/${encodeURIComponent(accountId)}`, { headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } });
 
+const exchangeCode = async (easAccessToken: string): Promise<string> => {
+  const exchange = await requestJson<ExchangeResponse>(`${EXCHANGE_URL}?consumingClientId=${encodeURIComponent(CLIENT_ID)}`, {
+    headers: { 'Authorization': `Bearer ${easAccessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA }
+  });
+  if (exchange.consumingClientId && exchange.consumingClientId !== CLIENT_ID) {
+    throw new Error('Exchange response was issued for a different client');
+  }
+
+  if (!exchange.code) {
+    throw new Error('Exchange endpoint response is missing a code');
+  }
+
+  return exchange.code;
+};
+
+const buildSession = (
+  grant: TokenGrant,
+  easDisplayName: string,
+  profile: AccountProfile | undefined,
+  locale: string,
+  dpopPrivateKey: string
+): AccountSession => {
+  const preferred = profile?.preferredLanguage ?? '';
+  return {
+    email: profile?.email ?? '',
+    displayName: profile?.displayName || grant.displayName || easDisplayName,
+    country: profile?.country ?? '',
+    locale: preferred.includes('-') ? preferred : locale,
+    accessToken: grant.accessToken,
+    refreshToken: grant.refreshToken,
+    expiresAt: grant.expiresAt,
+    refreshExpiresAt: grant.refreshExpiresAt,
+    dpopPrivateKey
+  };
+};
+
 /**
  * Run the SISU PKCE login flow and return a new EG1 account session.
  * The authorize URL is only printed; no browser is opened automatically.
@@ -151,17 +200,23 @@ const fetchProfile = (accessToken: string, accountId: string): Promise<AccountPr
  * @returns The Epic account id and new session.
  */
 export const login = async (options: LoginOptions = {}): Promise<LoginResult> => {
-  const print = options.print ?? ((message: string) => console.info(message));
-  const locale = options.locale ?? 'en-US';
-  const timeoutMs = options.timeoutMs ?? LOGIN_TIMEOUT_MS;
-  const verifier = randomBytes(48).toString('base64url');
-  const challenge = createHash('sha256')
-    .update(verifier)
-    .digest('base64url');
+  const {
+    altLogin = false,
+    locale = 'en-US',
+    print = (message: string) => console.info(message),
+    stdin = process.stdin,
+    timeoutMs = LOGIN_TIMEOUT_MS
+  } = options;
   const state = randomBytes(24).toString('base64url');
-  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-  const listener = options.altLogin ? undefined : await startLoopback(state, timeoutMs);
+  const verifier = randomBytes(48).toString('base64url');
+  const challenge = hash('sha256', verifier, 'base64url');
+  const { privateKey: pem } = await generateKeyPairAsync('ec', {
+    namedCurve: 'prime256v1',
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  const privateKey = createPrivateKey(pem);
+  const listener = altLogin ? undefined : await startLoopback(state, timeoutMs);
   const redirectUri = listener?.redirectUri ?? ALT_REDIRECT_URI;
   const authorizeUrl = new URL('https://www.epicgames.com/id/login');
   authorizeUrl.searchParams.set('client_id', CLIENT_ID);
@@ -175,30 +230,15 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
   authorizeUrl.searchParams.set('prompt', 'select_account');
   print('Open this URL in your browser to sign in to Epic Games:');
   print(authorizeUrl.toString());
-  print(options.altLogin ? 'After signing in, paste the full callback URL from your browser address bar:' : 'Waiting for authorization...');
-  const code = listener ? await listener.wait.finally(() => listener.close()) : await readAltCallback(options.stdin ?? process.stdin, redirectUri, state, print, timeoutMs);
+  print(altLogin ? 'After signing in, paste the full callback URL from your browser address bar:' : 'Waiting for authorization...');
+  const code = listener
+    ? await listener.wait.finally(() => listener.close())
+    : await readAltCallback(stdin, redirectUri, state, print, timeoutMs);
 
-  const nonce = { value: '' };
-  const easGrant = await tokenRequest(
-    { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, token_type: 'eas' },
-    privateKey,
-    nonce
-  );
-  const exchange = await requestJson<ExchangeResponse>(`${EXCHANGE_URL}?consumingClientId=${encodeURIComponent(CLIENT_ID)}`, { headers: { 'Authorization': `Bearer ${easGrant.accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } });
-  if (exchange.consumingClientId && exchange.consumingClientId !== CLIENT_ID) {
-    throw new Error('Exchange response was issued for a different client');
-  }
-
-  if (!exchange.code) {
-    throw new Error('Exchange endpoint response is missing a code');
-  }
-
-  const grant = await tokenRequest(
-    { grant_type: 'exchange_code', exchange_code: exchange.code, token_type: 'eg1' },
-    privateKey,
-    nonce
-  );
-  if (easGrant.accountId && grant.accountId && easGrant.accountId !== grant.accountId) {
+  const eas = await tokenRequest({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, token_type: 'eas' }, privateKey);
+  const exchange = await exchangeCode(eas.grant.accessToken);
+  const { grant } = await tokenRequest({ grant_type: 'exchange_code', exchange_code: exchange, token_type: 'eg1' }, privateKey, eas.nonce);
+  if (eas.grant.accountId && grant.accountId && eas.grant.accountId !== grant.accountId) {
     throw new Error('EAS and EG1 account ids do not match');
   }
 
@@ -207,20 +247,9 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
   }
 
   const profile = await fetchProfile(grant.accessToken, grant.accountId).catch(() => undefined);
-  const preferred = profile?.preferredLanguage ?? '';
   return {
     accountId: grant.accountId,
-    session: {
-      email: profile?.email ?? '',
-      displayName: profile?.displayName || grant.displayName || easGrant.displayName,
-      country: profile?.country ?? '',
-      locale: preferred.includes('-') ? preferred : locale,
-      accessToken: grant.accessToken,
-      refreshToken: grant.refreshToken,
-      expiresAt: grant.expiresAt,
-      refreshExpiresAt: grant.refreshExpiresAt,
-      dpopPrivateKey: pem
-    }
+    session: buildSession(grant, eas.grant.displayName, profile, locale, pem)
   };
 };
 
@@ -239,14 +268,13 @@ export const refresh = async (session: AccountSession): Promise<AccountSession> 
   const privateKey = createPrivateKey(session.dpopPrivateKey);
   let grant: TokenGrant;
   try {
-    grant = await tokenRequest(
+    ({ grant } = await tokenRequest(
       { grant_type: 'refresh_token', refresh_token: session.refreshToken, token_type: 'eg1' },
-      privateKey,
-      { value: '' }
-    );
+      privateKey
+    ));
   } catch (error) {
     if (isAuthExpired(error)) {
-      throw new AuthExpiredError(error instanceof Error ? error.message : 'Epic authorization expired');
+      throw new AuthExpiredError(errorMessage(error));
     }
 
     throw error;

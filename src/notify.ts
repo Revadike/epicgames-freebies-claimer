@@ -1,5 +1,6 @@
+import { errorMessage } from './errors.ts';
 import { request } from './http.ts';
-import { errorMessage, type Logger } from './logger.ts';
+import type { Logger } from './logger.ts';
 import type { AccountResult, Config } from './types.ts';
 
 const NOTIFY_TIMEOUT_MS = 10_000;
@@ -45,13 +46,15 @@ export const buildNotifications = (result: AccountResult, config: Config, label:
  * @param messages - Summary lines to deliver; an empty list skips the request.
  * @param version - Package version used in the title and User-Agent.
  * @param logger - Logger for delivery success and failure messages.
+ * @param signal - Optional shutdown signal forwarded to the request.
  * @returns A promise that resolves once delivery has been attempted.
  */
 export const sendNotifications = async (
   config: Pick<Config, 'webhookUrl' | 'webhookFormat'>,
   messages: string[],
   version: string,
-  logger: Logger
+  logger: Logger,
+  signal?: AbortSignal
 ): Promise<void> => {
   if (!config.webhookUrl || messages.length === 0) {
     return;
@@ -78,7 +81,8 @@ export const sendNotifications = async (
       headers,
       body: payload,
       timeoutMs: NOTIFY_TIMEOUT_MS,
-      retryDelays: []
+      retryDelays: [],
+      signal
     });
     if (response.status >= 200 && response.status < 300) {
       logger.info('Push notification sent');
@@ -86,6 +90,8 @@ export const sendNotifications = async (
       logger.warn(`Failed to send push notification (HTTP ${response.status})`);
     }
   } catch (error) {
-    logger.warn(`Failed to send push notification (${errorMessage(error)})`);
+    if (!signal?.aborted) {
+      logger.warn(`Failed to send push notification (${errorMessage(error)})`);
+    }
   }
 };

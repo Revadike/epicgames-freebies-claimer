@@ -1,59 +1,11 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { IncomingHttpHeaders } from 'node:http';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
-import type { Logger } from '../src/logger.ts';
-import { DEFAULT_CONFIG, setDataDir } from '../src/storage.ts';
-import type { Config } from '../src/types.ts';
+import { describe, it } from 'node:test';
+import { setDataDir } from '../src/storage.ts';
 import { checkForUpdate, compareSemver, isNewer, parseSemver } from '../src/update.ts';
-
-interface RecordingLogger extends Logger {
-  infos: string[];
-  warns: string[];
-  errors: string[];
-}
-
-const makeLogger = (): RecordingLogger => {
-  const infos: string[] = [];
-  const warns: string[] = [];
-  const errors: string[] = [];
-  return {
-    infos,
-    warns,
-    errors,
-    info: (message) => infos.push(message),
-    warn: (message) => warns.push(message),
-    error: (message) => errors.push(message)
-  };
-};
-
-const makeConfig = (overrides: Partial<Config> = {}): Config => ({ ...DEFAULT_CONFIG, ...overrides });
-
-const startServer = async (handler: (headers: IncomingHttpHeaders, response: ServerResponse) => void) => {
-  const server = createServer((incoming: IncomingMessage, response: ServerResponse) => {
-    incoming.on('end', () => handler(incoming.headers, response));
-    incoming.resume();
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    throw new Error('Failed to bind local test server');
-  }
-
-  return {
-    url: `http://127.0.0.1:${address.port}`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      })
-  };
-};
+import { makeConfig, makeLogger, makeTempDir, startServer, useTempDataDir } from './helpers.ts';
 
 describe('semver helpers', () => {
   it('parses v-prefixed versions, prereleases, and build metadata', () => {
@@ -99,21 +51,11 @@ describe('semver helpers', () => {
 });
 
 describe('checkForUpdate', () => {
-  let tempDir = '';
-
-  beforeEach(async () => {
-    tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
-    setDataDir(tempDir);
-  });
-
-  afterEach(async () => {
-    setDataDir(undefined);
-    await rm(tempDir, { recursive: true, force: true });
-  });
+  const temp = useTempDataDir('efc-update-');
 
   it('warns once for a newer release and caches the result for 24 hours', async () => {
     let hits = 0;
-    const server = await startServer((_headers, response) => {
+    const server = await startServer((_request, response) => {
       hits += 1;
       response.setHeader('ETag', '"etag-1"');
       response.setHeader('Content-Type', 'application/json');
@@ -121,14 +63,14 @@ describe('checkForUpdate', () => {
     });
     try {
       const logger = makeLogger();
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
       assert.equal(hits, 1);
       assert.deepEqual(logger.warns, [
         'There is a new release available (v9.9.9): https://example.test/releases/v9.9.9'
       ]);
 
-      const cachePath = join(tempDir, 'update-check.json');
+      const cachePath = join(temp.path, 'update-check.json');
       const cache = JSON.parse(await readFile(cachePath, 'utf8')) as Record<string, unknown>;
       assert.equal(cache.etag, '"etag-1"');
       assert.equal(cache.latestTag, 'v9.9.9');
@@ -137,7 +79,7 @@ describe('checkForUpdate', () => {
 
       cache.checkedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
       await writeFile(cachePath, JSON.stringify(cache), 'utf8');
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
       assert.equal(hits, 2);
       assert.equal(logger.warns.length, 1);
     } finally {
@@ -148,14 +90,14 @@ describe('checkForUpdate', () => {
   it('handles a 304 response with the cached ETag without warning', async () => {
     let hits = 0;
     let seenHeaders: IncomingHttpHeaders | undefined;
-    const server = await startServer((headers, response) => {
+    const server = await startServer((request, response) => {
       hits += 1;
-      seenHeaders = headers;
+      seenHeaders = request.headers;
       response.statusCode = 304;
       response.end();
     });
     try {
-      const cachePath = join(tempDir, 'update-check.json');
+      const cachePath = join(temp.path, 'update-check.json');
       await writeFile(
         cachePath,
         JSON.stringify({
@@ -167,7 +109,7 @@ describe('checkForUpdate', () => {
         'utf8'
       );
       const logger = makeLogger();
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
       assert.equal(hits, 1);
       assert.equal(seenHeaders?.['if-none-match'], '"old-etag"');
       assert.deepEqual(logger.warns, []);
@@ -183,7 +125,7 @@ describe('checkForUpdate', () => {
   it('records x-ratelimit-reset and retry-after rate limits and skips follow-up checks', async () => {
     const resetSeconds = Math.floor(Date.now() / 1000) + 3600;
     let resetHits = 0;
-    const resetServer = await startServer((_headers, response) => {
+    const resetServer = await startServer((_request, response) => {
       resetHits += 1;
       response.statusCode = 403;
       response.setHeader('x-ratelimit-reset', String(resetSeconds));
@@ -191,29 +133,29 @@ describe('checkForUpdate', () => {
     });
     try {
       const logger = makeLogger();
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${resetServer.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${resetServer.url}/latest` });
       assert.equal(resetHits, 1);
       assert.deepEqual(logger.warns, ['Failed to check for updates (HTTP 403)']);
-      const cache = JSON.parse(await readFile(join(tempDir, 'update-check.json'), 'utf8')) as Record<string, unknown>;
+      const cache = JSON.parse(await readFile(join(temp.path, 'update-check.json'), 'utf8')) as Record<string, unknown>;
       assert.equal(cache.rateLimitedUntil, new Date(resetSeconds * 1000).toISOString());
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${resetServer.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${resetServer.url}/latest` });
       assert.equal(resetHits, 1);
     } finally {
       await resetServer.close();
     }
 
-    const retryDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
+    const retryDir = await makeTempDir('efc-update-');
     try {
       setDataDir(retryDir);
       const before = Date.now();
-      const retryServer = await startServer((_headers, response) => {
+      const retryServer = await startServer((_request, response) => {
         response.statusCode = 429;
         response.setHeader('Retry-After', '120');
         response.end('slow down');
       });
       try {
         const logger = makeLogger();
-        await checkForUpdate(makeConfig(), logger, '2.0.0', `${retryServer.url}/latest`);
+        await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${retryServer.url}/latest` });
         assert.deepEqual(logger.warns, ['Failed to check for updates (HTTP 429)']);
         const cache = JSON.parse(await readFile(join(retryDir, 'update-check.json'), 'utf8')) as Record<string, unknown>;
         const until = Date.parse(String(cache.rateLimitedUntil));
@@ -222,57 +164,113 @@ describe('checkForUpdate', () => {
         await retryServer.close();
       }
     } finally {
-      setDataDir(tempDir);
+      setDataDir(temp.path);
       await rm(retryDir, { recursive: true, force: true });
     }
   });
 
-  it('warns and caches on non-2xx failures and malformed JSON without throwing', async () => {
-    const statusServer = await startServer((_headers, response) => {
+  it('warns without caching on non-2xx failures and malformed JSON', async () => {
+    let statusHits = 0;
+    const statusServer = await startServer((_request, response) => {
+      statusHits += 1;
       response.statusCode = 500;
       response.end('broken');
     });
     try {
       const logger = makeLogger();
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${statusServer.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${statusServer.url}/latest` });
       assert.deepEqual(logger.warns, ['Failed to check for updates (HTTP 500)']);
-      const cache = JSON.parse(await readFile(join(tempDir, 'update-check.json'), 'utf8')) as Record<string, unknown>;
-      assert.ok(Date.parse(String(cache.checkedAt)) > Date.now() - 5000);
+      await assert.rejects(readFile(join(temp.path, 'update-check.json'), 'utf8'));
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${statusServer.url}/latest` });
+      assert.equal(statusHits, 2);
+      assert.equal(logger.warns.length, 2);
     } finally {
       await statusServer.close();
     }
 
-    const jsonDir = await mkdtemp(join(import.meta.dirname, '.tmp-update-'));
+    const jsonDir = await makeTempDir('efc-update-');
     try {
       setDataDir(jsonDir);
-      const jsonServer = await startServer((_headers, response) => {
+      let jsonHits = 0;
+      const jsonServer = await startServer((_request, response) => {
+        jsonHits += 1;
         response.end('{not json');
       });
       try {
         const logger = makeLogger();
-        await checkForUpdate(makeConfig(), logger, '2.0.0', `${jsonServer.url}/latest`);
+        await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${jsonServer.url}/latest` });
         assert.equal(logger.warns.length, 1);
         assert.match(logger.warns[0] ?? '', /^Failed to check for updates \(/);
-        const cache = JSON.parse(await readFile(join(jsonDir, 'update-check.json'), 'utf8')) as Record<string, unknown>;
-        assert.ok(cache.checkedAt);
+        await assert.rejects(readFile(join(jsonDir, 'update-check.json'), 'utf8'));
+        await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${jsonServer.url}/latest` });
+        assert.equal(jsonHits, 2);
+        assert.equal(logger.warns.length, 2);
       } finally {
         await jsonServer.close();
       }
     } finally {
-      setDataDir(tempDir);
+      setDataDir(temp.path);
       await rm(jsonDir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns silently without caching when aborted before or during the request', async () => {
+    let hits = 0;
+    const server = await startServer((_request, response) => {
+      hits += 1;
+      response.end(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://example.test/release' }));
+    });
+    try {
+      const preAborted = new AbortController();
+      preAborted.abort();
+      const logger = makeLogger();
+      await checkForUpdate(makeConfig(), logger, '2.0.0', {
+        apiUrl: `${server.url}/latest`,
+        signal: preAborted.signal
+      });
+      assert.equal(hits, 0);
+      assert.deepEqual(logger.warns, []);
+      await assert.rejects(readFile(join(temp.path, 'update-check.json'), 'utf8'));
+    } finally {
+      await server.close();
+    }
+
+    let resolveStarted = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
+    let inFlightHits = 0;
+    const hangServer = await startServer(() => {
+      inFlightHits += 1;
+      resolveStarted();
+    });
+    try {
+      const controller = new AbortController();
+      const logger = makeLogger();
+      const pending = checkForUpdate(makeConfig(), logger, '2.0.0', {
+        apiUrl: `${hangServer.url}/latest`,
+        signal: controller.signal
+      });
+      await started;
+      controller.abort();
+      await pending;
+      assert.equal(inFlightHits, 1);
+      assert.deepEqual(logger.warns, []);
+      await assert.rejects(readFile(join(temp.path, 'update-check.json'), 'utf8'));
+    } finally {
+      await hangServer.close();
     }
   });
 
   it('skips the check when disabled by config', async () => {
     let hits = 0;
-    const server = await startServer((_headers, response) => {
+    const server = await startServer((_request, response) => {
       hits += 1;
       response.end(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://example.test/release' }));
     });
     try {
       const logger = makeLogger();
-      await checkForUpdate(makeConfig({ checkForUpdates: false }), logger, '2.0.0', `${server.url}/latest`);
+      await checkForUpdate(makeConfig({ checkForUpdates: false }), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
       assert.equal(hits, 0);
       assert.deepEqual(logger.warns, []);
     } finally {
@@ -282,14 +280,14 @@ describe('checkForUpdate', () => {
 
   it('sends GitHub API headers without authorization', async () => {
     let seenHeaders: IncomingHttpHeaders | undefined;
-    const server = await startServer((headers, response) => {
-      seenHeaders = headers;
+    const server = await startServer((request, response) => {
+      seenHeaders = request.headers;
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ tag_name: 'v2.0.0', html_url: 'https://example.test/release' }));
     });
     try {
       const logger = makeLogger();
-      await checkForUpdate(makeConfig(), logger, '2.0.0', `${server.url}/latest`);
+      await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: `${server.url}/latest` });
       assert.equal(seenHeaders?.authorization, undefined);
       assert.match(String(seenHeaders?.['user-agent']), /^epicgames-freebies-claimer\/2\.0\.0 /);
       assert.equal(seenHeaders?.accept, 'application/vnd.github+json');
@@ -301,16 +299,15 @@ describe('checkForUpdate', () => {
   });
 
   it('warns without throwing on network errors', async () => {
-    const server = await startServer((_headers, response) => {
+    const server = await startServer((_request, response) => {
       response.end();
     });
     const deadUrl = `${server.url}/latest`;
     await server.close();
     const logger = makeLogger();
-    await checkForUpdate(makeConfig(), logger, '2.0.0', deadUrl);
+    await checkForUpdate(makeConfig(), logger, '2.0.0', { apiUrl: deadUrl });
     assert.equal(logger.warns.length, 1);
     assert.match(logger.warns[0] ?? '', /^Failed to check for updates \(/);
-    const cache = JSON.parse(await readFile(join(tempDir, 'update-check.json'), 'utf8')) as Record<string, unknown>;
-    assert.ok(cache.checkedAt);
+    await assert.rejects(readFile(join(temp.path, 'update-check.json'), 'utf8'));
   });
 });

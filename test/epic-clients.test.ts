@@ -3,28 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { findOwned } from '../src/epic/api.ts';
-import type { Entitlement, FreeGame } from '../src/types.ts';
+import { makeGame } from './helpers.ts';
+import type { Entitlement } from '../src/types.ts';
 
 const entitlements = JSON.parse(
   await readFile(join(import.meta.dirname, 'fixtures', 'entitlements.json'), 'utf8')
 ) as Entitlement[];
-
-const makeGame = (overrides: Partial<FreeGame> = {}): FreeGame => ({
-  title: 'Game',
-  namespace: 'weekly-ns',
-  offerId: 'weekly-offer',
-  slug: 'game',
-  offerType: 'BASE_GAME',
-  isCodeRedemptionOnly: false,
-  originalPrice: 1999,
-  discountPrice: 0,
-  currencyCode: 'USD',
-  start: '2026-12-17T00:00:00.000Z',
-  end: '2026-12-24T00:00:00.000Z',
-  source: 'feed',
-  catalogItemIds: [],
-  ...overrides
-});
 
 describe('findOwned', () => {
   it('matches an active entitlement by catalog item id in the same namespace', () => {

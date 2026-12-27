@@ -1,76 +1,14 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { describe, it } from 'node:test';
-import type { Logger } from '../src/logger.ts';
 import { sendNotifications } from '../src/notify.ts';
-
-interface ReceivedRequest {
-  method: string;
-  url: string;
-  headers: IncomingHttpHeaders;
-  body: string;
-}
-
-interface RecordingLogger extends Logger {
-  infos: string[];
-  warns: string[];
-  errors: string[];
-}
-
-const makeLogger = (): RecordingLogger => {
-  const infos: string[] = [];
-  const warns: string[] = [];
-  const errors: string[] = [];
-  return {
-    infos,
-    warns,
-    errors,
-    info: (message) => infos.push(message),
-    warn: (message) => warns.push(message),
-    error: (message) => errors.push(message)
-  };
-};
-
-const startServer = async (status: number) => {
-  const requests: ReceivedRequest[] = [];
-  const server = createServer((incoming: IncomingMessage, response: ServerResponse) => {
-    const chunks: Buffer[] = [];
-    incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
-    incoming.on('end', () => {
-      requests.push({
-        method: incoming.method ?? '',
-        url: incoming.url ?? '',
-        headers: incoming.headers,
-        body: Buffer.concat(chunks).toString('utf8')
-      });
-      response.statusCode = status;
-      response.end(status >= 200 && status < 300 ? 'ok' : 'fail');
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    throw new Error('Failed to bind local test server');
-  }
-
-  return {
-    url: `http://127.0.0.1:${address.port}`,
-    requests,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      })
-  };
-};
+import { makeLogger, startServer } from './helpers.ts';
 
 describe('sendNotifications', () => {
   it('posts JSON payloads with a combined title and logs success without the webhook URL', async () => {
-    const server = await startServer(200);
+    const server = await startServer((_request, response) => {
+      response.statusCode = 200;
+      response.end('ok');
+    });
     try {
       const logger = makeLogger();
       await sendNotifications(
@@ -96,7 +34,10 @@ describe('sendNotifications', () => {
   });
 
   it('posts text payloads with the Title header and logs success', async () => {
-    const server = await startServer(200);
+    const server = await startServer((_request, response) => {
+      response.statusCode = 200;
+      response.end('ok');
+    });
     try {
       const logger = makeLogger();
       await sendNotifications(
@@ -118,7 +59,10 @@ describe('sendNotifications', () => {
   });
 
   it('skips requests when messages are empty or no webhook is configured', async () => {
-    const server = await startServer(200);
+    const server = await startServer((_request, response) => {
+      response.statusCode = 200;
+      response.end('ok');
+    });
     try {
       const logger = makeLogger();
       await sendNotifications({ webhookUrl: `${server.url}/hook`, webhookFormat: 'json' }, [], '2.0.0', logger);
@@ -132,7 +76,10 @@ describe('sendNotifications', () => {
   });
 
   it('warns on non-2xx responses without throwing or logging the URL', async () => {
-    const server = await startServer(500);
+    const server = await startServer((_request, response) => {
+      response.statusCode = 500;
+      response.end('fail');
+    });
     try {
       const logger = makeLogger();
       await sendNotifications(
@@ -150,7 +97,10 @@ describe('sendNotifications', () => {
   });
 
   it('warns on transport errors without throwing or leaking the webhook URL', async () => {
-    const server = await startServer(200);
+    const server = await startServer((_request, response) => {
+      response.statusCode = 200;
+      response.end('ok');
+    });
     const deadUrl = `${server.url}/hook/super-secret-token`;
     await server.close();
     const logger = makeLogger();

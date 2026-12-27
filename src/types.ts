@@ -59,6 +59,7 @@ export interface RequestOptions {
   body?: string;
   timeoutMs?: number;
   retryDelays?: number[];
+  signal?: AbortSignal | undefined;
 }
 
 export interface AccountProfile {
@@ -144,6 +145,8 @@ export interface DiscoverOptions {
   locale: string;
   // Current time override used for promotion windows.
   now?: Date;
+  // Optional shutdown signal forwarded to HTTP requests.
+  signal?: AbortSignal | undefined;
 }
 
 export interface Entitlement {
@@ -165,11 +168,18 @@ export interface OfferPrice {
 }
 
 export interface QuickPurchaseResult {
-  httpStatus: number;
   quickPurchaseStatus: string;
   reasonCode: string;
   orderId: string;
-  orderStatus: string;
+}
+
+// Epic HTTP actions shared by the claim and inspection flows.
+export interface EpicClient {
+  discoverFreeGames(options: DiscoverOptions): Promise<Discovery>;
+  fetchCatalogItems(accessToken: string, namespace: string, offerId: string, country: string, locale: string, signal?: AbortSignal): Promise<string[]>;
+  verifyOfferPrice(namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPrice>;
+  fetchEntitlements(accessToken: string, accountId: string, signal?: AbortSignal): Promise<Entitlement[]>;
+  quickPurchase(accessToken: string, accountId: string, game: FreeGame, signal?: AbortSignal): Promise<QuickPurchaseResult>;
 }
 
 export interface QuickPurchaseResponse {
@@ -189,7 +199,7 @@ export interface Mapping {
   pageType?: string | null;
 }
 
-export interface DiscountSetting {
+interface DiscountSetting {
   discountType?: string;
   discountPercentage?: number;
 }
@@ -204,36 +214,36 @@ export interface PromoGroup {
   promotionalOffers?: PriceRule[];
 }
 
-export interface Promotions {
+interface Promotions {
   promotionalOffers?: PromoGroup[];
   upcomingPromotionalOffers?: PromoGroup[];
 }
 
-export interface Seller {
+interface Seller {
   id?: string;
   name?: string;
 }
 
-export interface Category {
+interface Category {
   path?: string;
 }
 
-export interface StoreItem {
+interface StoreItem {
   id?: string;
   namespace?: string;
 }
 
-export interface TotalPrice {
+interface TotalPrice {
   originalPrice?: number;
   discountPrice?: number;
   currencyCode?: string;
 }
 
-export interface LineOffer {
+interface LineOffer {
   appliedRules?: PriceRule[];
 }
 
-export interface StorePrice {
+interface StorePrice {
   totalPrice?: TotalPrice;
   lineOffers?: LineOffer[];
 }
@@ -256,12 +266,12 @@ export interface StoreOffer {
   effectiveDate?: string;
 }
 
-export interface Paging {
+interface Paging {
   count?: number;
   total?: number;
 }
 
-export interface SearchStore {
+interface SearchStore {
   elements: StoreOffer[];
   paging?: Paging;
 }
@@ -272,7 +282,7 @@ export interface SalesData {
   };
 }
 
-export interface GraphQlError {
+interface GraphQlError {
   message?: string;
 }
 

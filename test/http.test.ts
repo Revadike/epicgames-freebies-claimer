@@ -1,53 +1,8 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { describe, it } from 'node:test';
-import { HttpError, httpError, parseError, request, requestJson } from '../src/http.ts';
-
-interface CapturedRequest {
-  method: string;
-  url: string;
-  headers: IncomingHttpHeaders;
-  body: string;
-}
-
-type Handler = (request: CapturedRequest, response: ServerResponse) => void;
-
-const startServer = async (handler: Handler) => {
-  const requests: CapturedRequest[] = [];
-  const server = createServer((incoming: IncomingMessage, response: ServerResponse) => {
-    const chunks: Buffer[] = [];
-    incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
-    incoming.on('end', () => {
-      const captured: CapturedRequest = {
-        method: incoming.method ?? '',
-        url: incoming.url ?? '',
-        headers: incoming.headers,
-        body: Buffer.concat(chunks).toString('utf8')
-      };
-      requests.push(captured);
-      handler(captured, response);
-    });
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    throw new Error('Failed to bind local test server');
-  }
-
-  return {
-    url: `http://127.0.0.1:${address.port}`,
-    requests,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      })
-  };
-};
+import { HttpError, httpError, parseError } from '../src/errors.ts';
+import { request, requestJson } from '../src/http.ts';
+import { startServer } from './helpers.ts';
 
 describe('request and requestJson', () => {
   it('performs a JSON GET with headers and returns the parsed body', async () => {
@@ -184,6 +139,30 @@ describe('request and requestJson', () => {
     }
   });
 
+  it('honors Retry-After on 503 instead of the configured retry delay', async () => {
+    let attempts = 0;
+    const server = await startServer((_request, response) => {
+      attempts += 1;
+      if (attempts === 1) {
+        response.statusCode = 503;
+        response.setHeader('Retry-After', '0');
+        response.end('unavailable');
+        return;
+      }
+
+      response.end('{"ok":true}');
+    });
+    try {
+      const started = Date.now();
+      const data = await requestJson<{ ok: boolean }>(`${server.url}/unavailable`, { retryDelays: [5000] });
+      assert.deepEqual(data, { ok: true });
+      assert.equal(attempts, 2);
+      assert.ok(Date.now() - started < 2000);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('throws HttpError with parsed code, message, status, and body on non-2xx', async () => {
     const payload = '{"errorCode":"invalid_grant","errorMessage":"Token expired"}';
     const server = await startServer((_request, response) => {
@@ -237,6 +216,50 @@ describe('request and requestJson', () => {
           return true;
         }
       );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('enforces a total deadline when headers arrive but the body never finishes', async () => {
+    const server = await startServer((_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.write('{"partial":');
+      // Deliberately never end the response so the client times out while reading the body.
+    });
+    try {
+      await assert.rejects(
+        request(`${server.url}/account/secret-account?token=secret-token`, { timeoutMs: 50, retryDelays: [] }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.match(error.message, /^Request timed out after 50ms: GET http:\/\/127\.0\.0\.1:\d+$/);
+          assert.equal(error.message.includes('/account'), false);
+          assert.equal(error.message.includes('secret'), false);
+          return true;
+        }
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('rejects promptly when the request signal aborts and does not retry', async () => {
+    const controller = new AbortController();
+    const server = await startServer(() => {
+      controller.abort();
+    });
+    try {
+      const started = Date.now();
+      await assert.rejects(
+        request(`${server.url}/abort`, { signal: controller.signal, retryDelays: [1000, 1000] }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.equal(error.name, 'AbortError');
+          return true;
+        }
+      );
+      assert.equal(server.requests.length, 1);
+      assert.ok(Date.now() - started < 1000);
     } finally {
       await server.close();
     }

@@ -40,20 +40,21 @@ const offerSlug = (offer: StoreOffer): string =>
   normalizeSlug(offer.urlSlug);
 
 const isPlaceholder = (offer: StoreOffer, slug: string): boolean => {
-  const title = (offer.title ?? '').toLowerCase();
-  const seller = offer.seller;
-  const effectiveDate = Date.parse(offer.effectiveDate ?? '');
+  const title = firstString(offer.title).toLowerCase();
+  const sellerName = firstString(offer.seller?.name).toLowerCase();
+  const effectiveDate = Date.parse(firstString(offer.effectiveDate));
   const text = `${title} ${firstString(offer.urlSlug).toLowerCase()} ${firstString(offer.productSlug).toLowerCase()} ${slug}`;
-  return (
-    text.includes('mystery') ||
-    title.includes('神秘') ||
-    (offer.offerType ?? '').toUpperCase() === 'OTHERS' ||
-    offer.isCodeRedemptionOnly === true ||
-    (seller?.name ?? '').toLowerCase().includes('epic dev test account') ||
-    seller?.id?.toLowerCase() === 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn' ||
-    (!Number.isNaN(effectiveDate) && effectiveDate >= Date.UTC(2060, 0, 1)) ||
+  const signals = [
+    text.includes('mystery'),
+    title.includes('神秘'),
+    firstString(offer.offerType).toUpperCase() === 'OTHERS',
+    offer.isCodeRedemptionOnly === true,
+    sellerName.includes('epic dev test account'),
+    firstString(offer.seller?.id).toLowerCase() === 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn',
+    !Number.isNaN(effectiveDate) && effectiveDate >= Date.UTC(2060, 0, 1),
     (offer.categories ?? []).some((category) => category?.path?.toLowerCase().includes('freegames/vaulted') ?? false)
-  );
+  ];
+  return signals.some(Boolean);
 };
 
 interface PromoWindow { start: number; end: number; discountType: string; discountPercentage: number }
@@ -129,40 +130,37 @@ export const parseFeed = (payload: StoreResponse, now: Date): { active: FreeGame
   return { active, upcoming };
 };
 
+interface SalesWindow { startMs: number; endMs: number; free: boolean }
+
 const selectSalesWindow = (offer: StoreOffer, nowMs: number): { start: string; end: string } | null => {
-  let best: { start: string; end: string; endMs: number; free: boolean } | undefined;
-  let sawEndDate = false;
-  for (const lineOffer of offer.price?.lineOffers ?? []) {
-    for (const rule of lineOffer?.appliedRules ?? []) {
-      const endMs = Date.parse(rule?.endDate ?? '');
-      if (Number.isNaN(endMs)) {
-        continue;
-      }
-
-      sawEndDate = true;
-      if (endMs <= nowMs) {
-        continue;
-      }
-
-      const startMs = Date.parse(rule?.startDate ?? '');
-      const free = (rule?.discountSetting?.discountPercentage ?? 0) === 0;
-      if (!best || (free && !best.free) || (free === best.free && endMs < best.endMs)) {
-        best = {
-          start: Number.isNaN(startMs) ? new Date(nowMs).toISOString() : new Date(startMs).toISOString(),
-          end: new Date(endMs).toISOString(),
-          endMs,
-          free
-        };
-      }
+  const rules = (offer.price?.lineOffers ?? []).flatMap((lineOffer) => lineOffer?.appliedRules ?? []);
+  const windows = rules.flatMap<SalesWindow>((rule) => {
+    const endMs = Date.parse(firstString(rule?.endDate));
+    if (Number.isNaN(endMs)) {
+      return [];
     }
+
+    const startMs = Date.parse(firstString(rule?.startDate));
+    return [
+      {
+        startMs: Number.isNaN(startMs) ? nowMs : startMs,
+        endMs,
+        free: (rule?.discountSetting?.discountPercentage ?? 0) === 0
+      }
+    ];
+  });
+  if (windows.length === 0) {
+    return { start: new Date(nowMs).toISOString(), end: '' };
   }
 
-  if (best) {
-    return { start: best.start, end: best.end };
-  }
-
-  return sawEndDate ? null : { start: new Date(nowMs).toISOString(), end: '' };
+  // Free windows win; ties go to the earliest ending window.
+  const [best] = windows
+    .filter((window) => window.endMs > nowMs)
+    .sort((a, b) => Number(b.free) - Number(a.free) || a.endMs - b.endMs);
+  return best ? { start: new Date(best.startMs).toISOString(), end: new Date(best.endMs).toISOString() } : null;
 };
+
+const SALE_OFFER_TYPES = new Set(['BASE_GAME', 'BUNDLE']);
 
 /**
  * Parse GraphQL store sale offers into free games.
@@ -175,17 +173,16 @@ export const parseSales = (elements: StoreOffer[], now: Date): FreeGame[] => {
   const games: FreeGame[] = [];
   for (const offer of elements) {
     const offerType = (offer.offerType ?? '').toUpperCase();
-    if (offerType !== 'BASE_GAME' && offerType !== 'BUNDLE') {
-      continue;
-    }
-
     const { originalPrice, discountPrice, currencyCode } = priceOf(offer);
-    if (discountPrice !== 0 || originalPrice <= 0 || offer.isCodeRedemptionOnly === true) {
-      continue;
-    }
-
     const slug = offerSlug(offer);
-    if (!slug || /-(?:android|ios)-/.test(slug.toLowerCase())) {
+    const isCandidate =
+      SALE_OFFER_TYPES.has(offerType) &&
+      discountPrice === 0 &&
+      originalPrice > 0 &&
+      offer.isCodeRedemptionOnly !== true &&
+      slug !== '' &&
+      !/-(?:android|ios)-/.test(slug.toLowerCase());
+    if (!isCandidate) {
       continue;
     }
 

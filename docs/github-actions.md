@@ -23,7 +23,7 @@ jobs:
       EPIC_SECRETS_TOKEN: ${{ secrets.EPIC_SECRETS_TOKEN }}
 ```
 
-If you use a fork, replace `Revadike/epicgames-freebies-claimer` with your own `owner/repo`.
+If you use a fork, replace `Revadike/epicgames-freebies-claimer` with your own `owner/repo` in the `uses:` line. The reusable workflow checks out `Revadike/epicgames-freebies-claimer` at `master` (hardcoded in `.github/workflows/claim.yml`), so a fork that wants to run its own code must also fork or edit that workflow and update the `actions/checkout` `repository` and `ref` values, then point the caller's `uses:` at the fork.
 
 ## Secrets
 

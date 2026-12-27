@@ -1,31 +1,50 @@
-import { createInterface } from 'node:readline/promises';
 import { ensureFresh, isAuthExpired, login, refresh } from './epic/auth.ts';
-import { errorMessage, type Logger } from './logger.ts';
+import { errorMessage } from './errors.ts';
+import type { Logger } from './logger.ts';
 import { applySession, saveAccounts } from './storage.ts';
-import type { Accounts, AccountSession, LoginOptions } from './types.ts';
+import type { Accounts, AccountSession, Config, LoginOptions } from './types.ts';
+
+/** Message shown when no stored accounts exist. */
+export const NO_ACCOUNTS_MESSAGE = 'No accounts configured; run --login to add one';
 
 /**
- * Mutable session wrapper for one account that persists refreshed tokens.
+ * Session handle for one account that owns freshness, token retry, region fallback,
+ * and immediate persistence of rotated tokens.
  */
 export interface SessionHandle {
-  current: () => AccountSession;
-  update: (next: AccountSession) => Promise<void>;
+  readonly label: string;
+  readonly country: string;
+  readonly locale: string;
+  ensureFresh: () => Promise<boolean>;
+  refresh: () => Promise<boolean>;
   withTokenRetry: <T>(action: (token: string) => Promise<T>) => Promise<T>;
 }
 
 /**
- * Create a session handle that persists token refreshes and retries once after auth expiry.
+ * Create a session handle that persists refreshed tokens and retries once after auth expiry.
  *
  * @param accounts - Mutable account map with stored sessions.
  * @param accountId - Epic account id owning the session.
  * @param initial - Starting stored session.
- * @returns A handle exposing `current`, `update`, and `withTokenRetry`.
+ * @param config - Optional fallback store region when the session omits country or locale.
+ * @returns A handle exposing the label, effective region, freshness, rotation, and token retry.
  */
-export const createSessionHandle = (accounts: Accounts, accountId: string, initial: AccountSession): SessionHandle => {
+export const createSessionHandle = (
+  accounts: Accounts,
+  accountId: string,
+  initial: AccountSession,
+  config: Pick<Config, 'country' | 'locale'> = { country: '', locale: '' }
+): SessionHandle => {
   let current = initial;
-  const update = async (next: AccountSession): Promise<void> => {
-    await applySession(accounts, accountId, next);
+  const persist = async (next: AccountSession): Promise<boolean> => {
+    const changed = await applySession(accounts, accountId, next);
     current = next;
+    return changed;
+  };
+  const refreshSession = async (): Promise<boolean> => persist(await refresh(current));
+  const ensureFreshSession = async (): Promise<boolean> => {
+    const next = await ensureFresh(current);
+    return next === current ? false : persist(next);
   };
   const withTokenRetry = async <T>(action: (token: string) => Promise<T>): Promise<T> => {
     try {
@@ -35,16 +54,25 @@ export const createSessionHandle = (accounts: Accounts, accountId: string, initi
         throw error;
       }
 
-      await update(await refresh(current));
+      await refreshSession();
       return action(current.accessToken);
     }
   };
 
-  return { current: () => current, update, withTokenRetry };
+  return {
+    label: accountLabel(accountId, initial),
+    country: initial.country || config.country,
+    locale: initial.locale || config.locale,
+    ensureFresh: ensureFreshSession,
+    refresh: refreshSession,
+    withTokenRetry
+  };
 };
 
-export type LoginAndSaveOptions = LoginOptions;
-export type InteractiveOptions = Pick<LoginOptions, 'altLogin' | 'locale' | 'print'>;
+const maskEmail = (email: string): string => {
+  const [local, domain] = email.split('@');
+  return local && domain ? `${local.slice(0, 1)}***@${domain}` : '';
+};
 
 /**
  * Mask an account id so only its last six characters remain visible.
@@ -55,6 +83,25 @@ export type InteractiveOptions = Pick<LoginOptions, 'altLogin' | 'locale' | 'pri
 export const maskAccountId = (accountId: string): string => `***${accountId.slice(-6)}`;
 
 /**
+ * Mask an account selector before logging it, hiding emails and account-id shapes.
+ *
+ * @param selector - User-provided account selector.
+ * @returns A masked selector safe for log messages.
+ */
+export const maskSelector = (selector: string): string => {
+  const trimmed = selector.trim();
+  if (trimmed.includes('@')) {
+    return maskEmail(trimmed) || trimmed;
+  }
+
+  if (/^[0-9a-f-]{16,}$/i.test(trimmed)) {
+    return maskAccountId(trimmed);
+  }
+
+  return trimmed;
+};
+
+/**
  * Build a masked account label from the display name or email plus account id.
  *
  * @param accountId - Full Epic account id.
@@ -62,9 +109,7 @@ export const maskAccountId = (accountId: string): string => `***${accountId.slic
  * @returns A masked label, for example `Player (***d4e5f6)`.
  */
 export const accountLabel = (accountId: string, session: AccountSession): string => {
-  const [local, domain] = session.email.split('@');
-  const maskedEmail = local && domain ? `${local.slice(0, 1)}***@${domain}` : '';
-  return `${session.displayName || maskedEmail || 'account'} (${maskAccountId(accountId)})`;
+  return `${session.displayName || maskEmail(session.email) || 'account'} (${maskAccountId(accountId)})`;
 };
 
 /**
@@ -104,30 +149,33 @@ export const selectAccounts = (accounts: Accounts, selector?: string): [string, 
 
   const resolved = resolveAccount(accounts, selector);
   if (!resolved) {
-    throw new Error(`Account not found: ${selector}`);
+    throw new Error(`Account not found: ${maskSelector(selector)}`);
   }
 
   return [resolved];
 };
 
 /**
- * Log in with the PKCE flow, persist the account, and return the updated map.
+ * Log in with the PKCE flow, persist the account, and print its masked label.
  *
  * @param accounts - Mutable account map to update.
  * @param options - Login options such as alternative login, locale, and printer.
- * @returns The account id, new session, and updated account map.
  */
-export const loginAndSave = async (
-  accounts: Accounts,
-  options: LoginAndSaveOptions = {}
-): Promise<{ accountId: string; session: AccountSession; accounts: Accounts }> => {
+export const loginAndSave = async (accounts: Accounts, options: LoginOptions = {}): Promise<void> => {
   const print = options.print ?? ((message: string) => console.info(message));
   const { accountId, session } = await login({ ...options, print });
   accounts[accountId] = session;
   await saveAccounts(accounts);
   print(`Logged in as ${accountLabel(accountId, session)}`);
-  return { accountId, session, accounts };
 };
+
+/**
+ * Message for an expired account login.
+ *
+ * @param label - Masked account label.
+ * @returns The log line advising a re-login.
+ */
+export const loginExpiredMessage = (label: string): string => `Failed to login as ${label} (login expired; run --login)`;
 
 /**
  * Refresh one account session and persist rotated tokens immediately.
@@ -149,12 +197,13 @@ export const refreshAccount = async (
     throw new Error(`Unknown account: ${maskAccountId(accountId)}`);
   }
 
-  const next = force ? await refresh(current) : await ensureFresh(current);
-  if (await applySession(accounts, accountId, next)) {
-    logger.info(`Refreshed session for ${accountLabel(accountId, next)}`);
+  const handle = createSessionHandle(accounts, accountId, current);
+  const changed = force ? await handle.refresh() : await handle.ensureFresh();
+  if (changed) {
+    logger.info(`Refreshed session for ${handle.label}`);
   }
 
-  return next;
+  return accounts[accountId] ?? current;
 };
 
 /**
@@ -172,7 +221,7 @@ export const refreshAccounts = async (
 ): Promise<{ refreshed: string[]; authExpired: string[]; failed: string[] }> => {
   const entries = selectAccounts(accounts, selector);
   if (entries.length === 0) {
-    logger.info('No accounts configured; run --login to add one');
+    logger.info(NO_ACCOUNTS_MESSAGE);
     return { refreshed: [], authExpired: [], failed: [] };
   }
 
@@ -187,7 +236,7 @@ export const refreshAccounts = async (
     } catch (error) {
       if (isAuthExpired(error)) {
         authExpired.push(label);
-        logger.warn(`Failed to login as ${label} (login expired; run --login)`);
+        logger.warn(loginExpiredMessage(label));
       } else {
         failed.push(label);
         logger.error(`Failed to refresh ${label} (${errorMessage(error)})`);
@@ -207,7 +256,7 @@ export const refreshAccounts = async (
 export const listAccounts = (accounts: Accounts, print: (message: string) => void): void => {
   const entries = Object.entries(accounts);
   if (entries.length === 0) {
-    print('No accounts configured; run --login to add one');
+    print(NO_ACCOUNTS_MESSAGE);
     return;
   }
 
@@ -232,76 +281,4 @@ export const removeAccount = async (accounts: Accounts, selector: string): Promi
   delete accounts[resolved[0]];
   await saveAccounts(accounts);
   return true;
-};
-
-/**
- * Run the interactive account management menu.
- *
- * @param accounts - Mutable account map shared with the menu.
- * @param options - Menu options forwarded to the login flow.
- */
-export const interactiveAccounts = async (accounts: Accounts, options: InteractiveOptions = {}): Promise<void> => {
-  const print = options.print ?? ((message: string) => console.info(message));
-  const loginOptions: LoginOptions = { print, altLogin: options.altLogin, locale: options.locale };
-  const openReader = () => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const lines = rl[Symbol.asyncIterator]();
-    return {
-      ask: async (prompt: string): Promise<string | null> => {
-        process.stdout.write(prompt);
-        const result = await lines.next();
-        return result.done ? null : result.value;
-      },
-      close: (): void => {
-        rl.close();
-      }
-    };
-  };
-
-  let reader = openReader();
-  try {
-    for (;;) {
-      const entries = Object.entries(accounts);
-      if (entries.length === 0) {
-        print('No accounts configured; run --login to add one');
-      } else {
-        entries.forEach(([accountId, session], index) => {
-          print(`${index + 1}) ${accountLabel(accountId, session)}`);
-        });
-      }
-
-      print('[1] Add account  [2] Remove account  [0] Exit');
-      const answer = await reader.ask('Select an option: ');
-      if (answer === null) {
-        break;
-      }
-
-      const choice = answer.trim().toLowerCase();
-      if (choice === '0' || choice === 'exit') {
-        break;
-      }
-
-      if (choice === '1' || choice === 'add') {
-        // Close the reader so the login flow can read stdin for pasted callbacks.
-        reader.close();
-        await loginAndSave(accounts, loginOptions);
-        reader = openReader();
-      } else if (choice === '2' || choice === 'remove') {
-        const selection = await reader.ask('Account number or selector: ');
-        if (selection === null) {
-          break;
-        }
-
-        const selector = selection.trim();
-        const selected = entries[Number(selector) - 1]?.[0] ?? selector;
-        print((await removeAccount(accounts, selected)) ? 'Account removed' : 'Account not found');
-      } else {
-        print('Unknown option');
-      }
-    }
-  } catch (error) {
-    print(errorMessage(error));
-  } finally {
-    reader.close();
-  }
 };

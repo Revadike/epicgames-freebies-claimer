@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { request } from './http.ts';
-import { errorMessage, type Logger } from './logger.ts';
+import { errorMessage } from './errors.ts';
+import { parseRetryAfter, request } from './http.ts';
+import type { Logger } from './logger.ts';
 import { getDataDir, writeJson } from './storage.ts';
-import type { Config } from './types.ts';
+import type { Config, HttpResponse } from './types.ts';
 
 const CACHE_FILE = 'update-check.json';
 const SEMVER_PATTERN = /^[vV]?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -15,7 +16,7 @@ const UPDATE_TIMEOUT_MS = 5000;
 /**
  * Parsed semantic version used by the update check.
  */
-export interface Semver {
+interface Semver {
   major: number;
   minor: number;
   patch: number;
@@ -66,12 +67,8 @@ const comparePrerelease = (a: string, b: string): number => {
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
     const x = left[index];
     const y = right[index];
-    if (x === undefined) {
-      return -1;
-    }
-
-    if (y === undefined) {
-      return 1;
+    if (x === undefined || y === undefined) {
+      return x === undefined ? -1 : 1;
     }
 
     if (x === y) {
@@ -154,28 +151,73 @@ const saveUpdateCache = async (dataDir: string, cache: UpdateCache): Promise<voi
   }
 };
 
+const isCacheFresh = (cache: UpdateCache, now: number): boolean => {
+  const rateLimitedUntil = cache.rateLimitedUntil ? Date.parse(cache.rateLimitedUntil) : 0;
+  const checkedAt = cache.checkedAt ? Date.parse(cache.checkedAt) : 0;
+  return rateLimitedUntil > now || now - checkedAt < CACHE_TTL_MS;
+};
+
+const applyResponse = (response: HttpResponse, cache: UpdateCache, version: string, logger: Logger, now: number): boolean => {
+  if (response.status === 304) {
+    cache.checkedAt = new Date(now).toISOString();
+    return true;
+  }
+
+  if (response.status === 200) {
+    const release = JSON.parse(response.text) as ReleaseResponse;
+    cache.checkedAt = new Date(now).toISOString();
+    if (response.headers.etag) {
+      cache.etag = String(response.headers.etag);
+    }
+
+    cache.latestTag = release.tag_name;
+    cache.releaseUrl = release.html_url;
+    if (isNewer(release.tag_name, version) && cache.notifiedTag !== release.tag_name) {
+      cache.notifiedTag = release.tag_name;
+      logger.warn(`There is a new release available (${release.tag_name}): ${release.html_url}`);
+    }
+
+    return true;
+  }
+
+  if (response.status === 403 || response.status === 429) {
+    const reset = Number(response.headers['x-ratelimit-reset']);
+    const until = Number.isFinite(reset) && reset > 0 ? reset * 1000 : parseRetryAfter(response.headers, now);
+    if (until !== undefined) {
+      cache.rateLimitedUntil = new Date(until).toISOString();
+    }
+
+    logger.warn(`Failed to check for updates (HTTP ${response.status})`);
+    return until !== undefined;
+  }
+
+  logger.warn(`Failed to check for updates (HTTP ${response.status})`);
+  return false;
+};
+
 /**
  * Check GitHub Releases for a newer version and warn once per release tag.
- * Results are cached for 24 hours and never throw.
+ * Successful checks are cached for 24 hours; failures are not cached and never throw.
  *
  * @param config - Application configuration controlling whether checks run.
  * @param logger - Logger for update notices and warnings.
  * @param version - Current package version to compare against release tags.
- * @param apiUrl - Optional GitHub Releases endpoint override for tests.
+ * @param options - Optional endpoint override and shutdown signal.
  */
-export const checkForUpdate = async (config: Config, logger: Logger, version: string, apiUrl?: string): Promise<void> => {
-  if (!config.checkForUpdates) {
+export const checkForUpdate = async (
+  config: Config,
+  logger: Logger,
+  version: string,
+  options: { apiUrl?: string; signal?: AbortSignal } = {}
+): Promise<void> => {
+  if (!config.checkForUpdates || options.signal?.aborted) {
     return;
   }
 
   const dataDir = getDataDir();
   const cache = await loadUpdateCache(dataDir);
   const now = Date.now();
-  if (cache.rateLimitedUntil && Date.parse(cache.rateLimitedUntil) > now) {
-    return;
-  }
-
-  if (cache.checkedAt && now - Date.parse(cache.checkedAt) < CACHE_TTL_MS) {
+  if (isCacheFresh(cache, now)) {
     return;
   }
 
@@ -188,43 +230,28 @@ export const checkForUpdate = async (config: Config, logger: Logger, version: st
     headers['If-None-Match'] = cache.etag;
   }
 
+  let changed = false;
   try {
-    const response = await request(apiUrl ?? RELEASES_URL, {
+    const response = await request(options.apiUrl ?? RELEASES_URL, {
       headers,
       timeoutMs: UPDATE_TIMEOUT_MS,
-      retryDelays: []
+      retryDelays: [],
+      signal: options.signal
     });
-    cache.checkedAt = new Date(now).toISOString();
-    if (response.status === 200) {
-      const release = JSON.parse(response.text) as ReleaseResponse;
-      if (response.headers.etag) {
-        cache.etag = String(response.headers.etag);
-      }
-
-      cache.latestTag = release.tag_name;
-      cache.releaseUrl = release.html_url;
-      if (isNewer(release.tag_name, version) && cache.notifiedTag !== release.tag_name) {
-        cache.notifiedTag = release.tag_name;
-        logger.warn(`There is a new release available (${release.tag_name}): ${release.html_url}`);
-      }
-    } else if (response.status !== 304) {
-      if (response.status === 403 || response.status === 429) {
-        const reset = Number(response.headers['x-ratelimit-reset']);
-        const retryAfter = Number(response.headers['retry-after']);
-        const until = Number.isFinite(reset) && reset > 0
-          ? reset * 1000
-          : Number.isFinite(retryAfter) && retryAfter > 0 ? now + retryAfter * 1000 : undefined;
-        if (until !== undefined) {
-          cache.rateLimitedUntil = new Date(until).toISOString();
-        }
-      }
-
-      logger.warn(`Failed to check for updates (HTTP ${response.status})`);
+    if (options.signal?.aborted) {
+      return;
     }
+
+    changed = applyResponse(response, cache, version, logger, now);
   } catch (error) {
-    cache.checkedAt = new Date(now).toISOString();
+    if (options.signal?.aborted) {
+      return;
+    }
+
     logger.warn(`Failed to check for updates (${errorMessage(error)})`);
   }
 
-  await saveUpdateCache(dataDir, cache);
+  if (changed) {
+    await saveUpdateCache(dataDir, cache);
+  }
 };

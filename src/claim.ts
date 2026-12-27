@@ -1,140 +1,79 @@
-import { setTimeout } from 'node:timers/promises';
-import { accountLabel, createSessionHandle, maskAccountId, selectAccounts } from './accounts.ts';
+import { createSessionHandle, loginExpiredMessage, maskAccountId, selectAccounts } from './accounts.ts';
 import type { SessionHandle } from './accounts.ts';
-import { discoverFreeGames, fetchCatalogItems, fetchEntitlements, findOwned, quickPurchase, verifyOfferPrice } from './epic/api.ts';
-import { ensureFresh, isAuthExpired } from './epic/auth.ts';
-import { POLL_ATTEMPTS, POLL_INTERVAL_MS } from './epic/constants.ts';
-import { errorMessage } from './logger.ts';
+import { evaluateGame, purchaseGame } from './checks.ts';
+import { isAuthExpired } from './epic/auth.ts';
+import { epicClient } from './epic/client.ts';
+import { errorMessage } from './errors.ts';
 import type { Logger } from './logger.ts';
 import { buildNotifications } from './notify.ts';
-import type { Accounts, AccountResult, Config, Entitlement, FreeGame, QuickPurchaseResult } from './types.ts';
+import type { Accounts, AccountResult, Config, Entitlement, EpicClient, FreeGame } from './types.ts';
 
-/**
- * Ownership, catalog, code-only, and price-guard state for one free game.
- */
-interface GameCheck {
-  catalogError: string;
-  owned: boolean;
-  codeOnly: boolean;
-  priceRejection: string | null;
+interface ClaimContext {
+  handle: SessionHandle;
+  accountId: string;
+  client: EpicClient;
+  signal?: AbortSignal | undefined;
+  logger: Logger;
+  label: string;
+  country: string;
+  locale: string;
+  result: AccountResult;
 }
 
-/**
- * Verify the store price passes the zero-price guard.
- *
- * @param game - Free game offer to check.
- * @param country - Store country code.
- * @returns A rejection detail when the price guard fails, otherwise `null`.
- */
-const checkPrice = async (game: FreeGame, country: string): Promise<string | null> => {
-  try {
-    const price = await verifyOfferPrice(game.namespace, game.offerId, country);
-    if (price.discountPrice !== 0 || price.offerType === 'OTHERS' || price.isCodeRedemptionOnly) {
-      return `${price.discountPrice} ${price.currencyCode} (${price.offerType})`;
-    }
-  } catch (error) {
-    return errorMessage(error) || 'price check failed';
-  }
-
-  return null;
-};
-
-/**
- * Resolve catalog items and evaluate ownership, code-only status, and price for a game.
- *
- * @param handle - Account session handle with token retry.
- * @param entitlements - Entitlements already fetched for the account.
- * @param game - Free game offer to check.
- * @param country - Store country code.
- * @param locale - Store locale.
- * @returns The combined check result.
- */
-export const checkGame = async (
-  handle: SessionHandle,
-  entitlements: Entitlement[],
-  game: FreeGame,
-  country: string,
-  locale: string
-): Promise<GameCheck> => {
-  let catalogItemIds: string[] = [];
-  let catalogError = '';
-  try {
-    catalogItemIds = await handle.withTokenRetry((token) =>
-      fetchCatalogItems(token, game.namespace, game.offerId, country, locale)
-    );
-  } catch (error) {
-    if (isAuthExpired(error)) {
-      throw error;
-    }
-
-    catalogError = errorMessage(error);
-  }
-
-  // Without catalog item ids ownership cannot be confirmed after purchase.
-  game.catalogItemIds = catalogItemIds;
-  if (catalogItemIds.length === 0 && !catalogError) {
-    catalogError = 'no catalog items';
-  }
-
-  return {
-    catalogError,
-    owned: Boolean(findOwned(entitlements, game)),
-    codeOnly: game.isCodeRedemptionOnly,
-    priceRejection: await checkPrice(game, country)
+// Claim one free game: skip placeholders, evaluate the guard, then purchase and confirm.
+const claimGame = async (context: ClaimContext, entitlements: Entitlement[], game: FreeGame): Promise<void> => {
+  const { handle, accountId, client, signal, logger, label, country, locale, result } = context;
+  const { title } = game;
+  const fail = (reason: string, logDetail: string, level: 'warn' | 'error' = 'warn'): void => {
+    result.failed.push(`${title}: ${reason}`);
+    logger[level](`${label}: Failed to claim ${title} (${logDetail})`);
   };
-};
-
-/**
- * Structured result of attempting to purchase and confirm one free game.
- */
-interface PurchaseOutcome {
-  outcome: 'claimed' | 'unconfirmed' | 'rejected' | 'error';
-  orderId: string;
-  detail: string;
-}
-
-/**
- * Purchase a free game and poll entitlements to confirm ownership.
- *
- * Auth-expired errors propagate for the caller to handle; other purchase errors are
- * returned as `error` outcomes. This function does not log.
- *
- * @param handle - Account session handle with token retry.
- * @param accountId - Epic account id making the purchase.
- * @param game - Free game offer to purchase.
- * @returns The purchase and confirmation outcome.
- */
-const purchaseGame = async (handle: SessionHandle, accountId: string, game: FreeGame): Promise<PurchaseOutcome> => {
-  let purchase: QuickPurchaseResult;
-  try {
-    purchase = await handle.withTokenRetry((token) => quickPurchase(token, accountId, game));
-  } catch (error) {
-    if (isAuthExpired(error)) {
-      throw error;
-    }
-
-    return { outcome: 'error', orderId: '', detail: errorMessage(error) };
+  if (game.unresolved) {
+    result.skipped.push(title);
+    logger.warn(`${label}: ${title} is an unresolved placeholder; skipping`);
+    return;
   }
 
-  const rawStatus = purchase.quickPurchaseStatus.trim();
-  const status = rawStatus.toUpperCase();
-  const detail = purchase.reasonCode ? `${rawStatus} (${purchase.reasonCode})` : rawStatus;
-  if (status !== 'SUCCESS' && status !== 'REACHED_PURCHASE_LIMIT') {
-    return { outcome: 'rejected', orderId: purchase.orderId, detail: detail || 'purchase rejected' };
+  const check = await evaluateGame(handle, entitlements, game, country, locale, { client, signal });
+  if (check.catalogError) {
+    fail('could not resolve catalog item', check.catalogError);
+    return;
   }
 
-  for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
-    if (attempt > 0) {
-      await setTimeout(POLL_INTERVAL_MS);
-    }
-
-    const entitlements = await handle.withTokenRetry((token) => fetchEntitlements(token, accountId));
-    if (findOwned(entitlements, game)) {
-      return { outcome: 'claimed', orderId: purchase.orderId, detail };
-    }
+  if (check.owned) {
+    result.alreadyOwned.push(title);
+    logger.info(`${label}: ${title} was already claimed for this account`);
+    return;
   }
 
-  return { outcome: 'unconfirmed', orderId: purchase.orderId, detail };
+  if (check.codeOnly) {
+    fail('code redemption only', 'code redemption only');
+    return;
+  }
+
+  if (check.priceRejection) {
+    fail('price guard rejected', check.priceRejection);
+    return;
+  }
+
+  const purchase = await purchaseGame(handle, accountId, game, check.catalogItemIds, { client, signal });
+  if (purchase.outcome === 'error') {
+    fail(purchase.detail, purchase.detail, 'error');
+    return;
+  }
+
+  if (purchase.outcome === 'rejected') {
+    fail(purchase.detail, purchase.detail);
+    return;
+  }
+
+  if (purchase.outcome === 'claimed') {
+    result.claimed.push(title);
+    logger.info(`${label}: Successfully claimed ${title}${purchase.orderId ? ` (${purchase.orderId})` : ''}`);
+    return;
+  }
+
+  fail(`not confirmed owned${purchase.detail ? ` (${purchase.detail})` : ''}`, 'not confirmed owned');
 };
 
 /**
@@ -144,7 +83,7 @@ const purchaseGame = async (handle: SessionHandle, accountId: string, game: Free
  * @param accountId - Epic account id to run.
  * @param config - Application configuration and fallback region.
  * @param logger - Logger for progress and failure messages.
- * @param options - Set `dryRun` to stop before purchasing.
+ * @param options - Optional shutdown signal and Epic client override.
  * @returns The account result including notifications.
  */
 export const runAccount = async (
@@ -152,16 +91,16 @@ export const runAccount = async (
   accountId: string,
   config: Config,
   logger: Logger,
-  options: { dryRun?: boolean | undefined } = {}
+  options: { signal?: AbortSignal | undefined; client?: EpicClient | undefined } = {}
 ): Promise<AccountResult> => {
   const session = accounts[accountId];
   if (!session) {
     throw new Error(`Unknown account: ${maskAccountId(accountId)}`);
   }
 
-  const label = accountLabel(accountId, session);
-  const country = session.country || config.country;
-  const locale = session.locale || config.locale;
+  const handle = createSessionHandle(accounts, accountId, session, config);
+  const { label, country, locale } = handle;
+  const client = options.client ?? epicClient;
   const result: AccountResult = {
     accountId,
     label,
@@ -172,91 +111,33 @@ export const runAccount = async (
     notifications: [],
     authExpired: false
   };
-  const handle = createSessionHandle(accounts, accountId, session);
+  const context: ClaimContext = { handle, accountId, client, signal: options.signal, logger, label, country, locale, result };
 
   try {
-    await handle.update(await ensureFresh(handle.current()));
-    const discovery = await discoverFreeGames({ country, locale });
+    await handle.ensureFresh();
+    const discovery = await client.discoverFreeGames({ country, locale, signal: options.signal });
     for (const message of discovery.errors) {
       logger.warn(message);
     }
 
     const games = discovery.active;
     logger.info(`Found ${games.length} unclaimed freebie(s) for ${label}`);
-    if (games.length === 0) {
-      if (config.notifyIfNoUnclaimedFreebies) {
-        result.notifications.push(`${label} has no unclaimed freebies`);
-      }
-
-      return result;
-    }
-
-    const entitlements = await handle.withTokenRetry((token) => fetchEntitlements(token, accountId));
-    for (const game of games) {
-      const { title } = game;
-      const fail = (reason: string, logDetail: string, level: 'warn' | 'error' = 'warn'): void => {
-        result.failed.push(`${title}: ${reason}`);
-        logger[level](`${label}: Failed to claim ${title} (${logDetail})`);
-      };
-      if (game.unresolved) {
-        result.skipped.push(title);
-        logger.warn(`${label}: ${title} is an unresolved placeholder; skipping`);
-        continue;
-      }
-
-      const check = await checkGame(handle, entitlements, game, country, locale);
-      if (check.catalogError) {
-        fail('could not resolve catalog item', check.catalogError);
-        continue;
-      }
-
-      if (check.owned) {
-        result.alreadyOwned.push(title);
-        logger.info(`${label}: ${title} was already claimed for this account`);
-        continue;
-      }
-
-      if (check.codeOnly) {
-        fail('code redemption only', 'code redemption only');
-        continue;
-      }
-
-      if (check.priceRejection) {
-        fail('price guard rejected', check.priceRejection);
-        continue;
-      }
-
-      if (options.dryRun) {
-        logger.info(`${label}: would claim ${title}`);
-        continue;
-      }
-
-      const purchase = await purchaseGame(handle, accountId, game);
-      if (purchase.outcome === 'error') {
-        fail(purchase.detail, purchase.detail, 'error');
-        continue;
-      }
-
-      if (purchase.outcome === 'rejected') {
-        fail(purchase.detail, purchase.detail);
-        continue;
-      }
-
-      if (purchase.outcome === 'claimed') {
-        result.claimed.push(title);
-        logger.info(`${label}: Successfully claimed ${title}${purchase.orderId ? ` (${purchase.orderId})` : ''}`);
-      } else {
-        fail(`not confirmed owned${purchase.detail ? ` (${purchase.detail})` : ''}`, 'not confirmed owned');
+    if (games.length > 0) {
+      const entitlements = await handle.withTokenRetry((token) => client.fetchEntitlements(token, accountId, options.signal));
+      for (const game of games) {
+        await claimGame(context, entitlements, game);
       }
     }
   } catch (error) {
-    if (isAuthExpired(error)) {
-      result.authExpired = true;
-      result.error = errorMessage(error);
-      logger.warn(`Failed to login as ${label} (login expired; run --login)`);
-    } else {
-      result.error = errorMessage(error);
-      logger.error(`Failed to process ${label} (${result.error})`);
+    if (!options.signal?.aborted) {
+      if (isAuthExpired(error)) {
+        result.authExpired = true;
+        result.error = errorMessage(error);
+        logger.warn(loginExpiredMessage(label));
+      } else {
+        result.error = errorMessage(error);
+        logger.error(`Failed to process ${label} (${result.error})`);
+      }
     }
   }
 
@@ -270,18 +151,18 @@ export const runAccount = async (
  * @param accounts - Mutable account map with stored sessions.
  * @param config - Application configuration.
  * @param logger - Logger for progress and failure messages.
- * @param options - Optional account selector and dry-run flag.
+ * @param options - Optional account selector, shutdown signal, and Epic client override.
  * @returns One result per processed account.
  */
 export const runAccounts = async (
   accounts: Accounts,
   config: Config,
   logger: Logger,
-  options: { selector?: string | undefined; dryRun?: boolean | undefined } = {}
+  options: { selector?: string | undefined; signal?: AbortSignal | undefined; client?: EpicClient | undefined } = {}
 ): Promise<AccountResult[]> => {
   const results: AccountResult[] = [];
   for (const [accountId] of selectAccounts(accounts, options.selector)) {
-    results.push(await runAccount(accounts, accountId, config, logger, { dryRun: options.dryRun }));
+    results.push(await runAccount(accounts, accountId, config, logger, { signal: options.signal, client: options.client }));
   }
 
   return results;

@@ -89,16 +89,70 @@ export const writeJson = async (path: string, value: unknown): Promise<void> => 
   }
 };
 
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+const isValidDelay = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 1;
+const isWebhookUrl = (value: unknown): value is string | null => value === null || typeof value === 'string';
+const isWebhookFormat = (value: unknown): value is Config['webhookFormat'] => value === 'json' || value === 'text';
+
+const pickField = <K extends keyof Config>(
+  record: Record<string, unknown>,
+  key: K,
+  isValid: (value: unknown) => boolean,
+  expected: string,
+  warn: (message: string) => void
+): Config[K] => {
+  if (!(key in record)) {
+    return DEFAULT_CONFIG[key];
+  }
+
+  const value = record[key];
+  if (isValid(value)) {
+    return value as Config[K];
+  }
+
+  warn(`config.json: "${key}" must be ${expected}; using default ${JSON.stringify(DEFAULT_CONFIG[key])}`);
+  return DEFAULT_CONFIG[key];
+};
+
+/**
+ * Validate a loaded config object, warning and falling back to defaults for invalid fields.
+ *
+ * @param raw - Parsed JSON value from `config.json`.
+ * @param warn - Sink for validation warnings.
+ * @returns A complete, validated configuration.
+ */
+const validateConfig = (raw: unknown, warn: (message: string) => void): Config => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    warn('config.json must contain a JSON object; using defaults');
+    return { ...DEFAULT_CONFIG };
+  }
+
+  const record = raw as Record<string, unknown>;
+  return {
+    country: pickField(record, 'country', isNonEmptyString, 'a non-empty string', warn),
+    locale: pickField(record, 'locale', isNonEmptyString, 'a non-empty string', warn),
+    loop: pickField(record, 'loop', isBoolean, 'a boolean', warn),
+    delay: pickField(record, 'delay', isValidDelay, 'a number of at least 1', warn),
+    checkForUpdates: pickField(record, 'checkForUpdates', isBoolean, 'a boolean', warn),
+    webhookUrl: pickField(record, 'webhookUrl', isWebhookUrl, 'a string or null', warn),
+    webhookFormat: pickField(record, 'webhookFormat', isWebhookFormat, '"json" or "text"', warn),
+    notifyIfNoUnclaimedFreebies: pickField(record, 'notifyIfNoUnclaimedFreebies', isBoolean, 'a boolean', warn)
+  };
+};
+
 /**
  * Load `config.json`, creating it with defaults on first run.
+ * Invalid values warn and fall back to their default.
  *
- * @returns The merged configuration.
+ * @param options - Optional warning sink for invalid values.
+ * @returns The merged and validated configuration.
  */
-export const loadConfig = async (): Promise<Config> => {
+export const loadConfig = async (options: { warn?: (message: string) => void } = {}): Promise<Config> => {
   const configPath = join(getDataDir(), CONFIG_FILE);
   try {
-    const parsed = JSON.parse(await readFile(configPath, 'utf8')) as Partial<Config>;
-    return { ...DEFAULT_CONFIG, ...parsed };
+    const parsed: unknown = JSON.parse(await readFile(configPath, 'utf8'));
+    return validateConfig(parsed, options.warn ?? (() => {}));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw error;

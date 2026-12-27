@@ -1,60 +1,14 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import { listAccounts, refreshAccount, refreshAccounts, removeAccount } from '../src/accounts.ts';
 import { runAccount, runAccounts } from '../src/claim.ts';
-import type { Logger } from '../src/logger.ts';
-import { DEFAULT_CONFIG, setDataDir } from '../src/storage.ts';
-import type { Accounts, AccountSession } from '../src/types.ts';
-
-interface RecordingLogger extends Logger {
-  infos: string[];
-  warns: string[];
-  errors: string[];
-}
-
-const makeLogger = (): RecordingLogger => {
-  const infos: string[] = [];
-  const warns: string[] = [];
-  const errors: string[] = [];
-  return {
-    infos,
-    warns,
-    errors,
-    info: (message) => infos.push(message),
-    warn: (message) => warns.push(message),
-    error: (message) => errors.push(message)
-  };
-};
-
-const makeSession = (overrides: Partial<AccountSession> = {}): AccountSession => ({
-  email: 'player@example.test',
-  displayName: 'Player',
-  country: 'US',
-  locale: 'en-US',
-  accessToken: 'access-token',
-  refreshToken: 'refresh-token',
-  expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  refreshExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-  dpopPrivateKey: 'not-a-key',
-  ...overrides
-});
-
-const makeConfig = () => ({ ...DEFAULT_CONFIG });
+import { makeConfig, makeLogger, makeSession, useTempDataDir } from './helpers.ts';
+import type { Accounts } from '../src/types.ts';
 
 describe('account management', () => {
-  let tempDir = '';
-
-  beforeEach(async () => {
-    tempDir = await mkdtemp(join(import.meta.dirname, '.tmp-accounts-'));
-    setDataDir(tempDir);
-  });
-
-  afterEach(async () => {
-    setDataDir(undefined);
-    await rm(tempDir, { recursive: true, force: true });
-  });
+  const temp = useTempDataDir('efc-accounts-');
 
   it('lists stored accounts with masked labels and handles an empty map', () => {
     const messages: string[] = [];
@@ -82,7 +36,7 @@ describe('account management', () => {
     assert.equal(Object.keys(accounts).length, 2);
     assert.equal(await removeAccount(accounts, 'player@example.test'), true);
     assert.equal('acct-123456' in accounts, false);
-    const saved = JSON.parse(await readFile(join(tempDir, 'accounts.json'), 'utf8')) as Accounts;
+    const saved = JSON.parse(await readFile(join(temp.path, 'accounts.json'), 'utf8')) as Accounts;
     assert.deepEqual(saved, accounts);
   });
 
@@ -98,7 +52,7 @@ describe('account management', () => {
     const result = await refreshAccount(accounts, 'acct-123456', logger);
     assert.equal(result, session);
     assert.deepEqual(logger.infos, []);
-    await assert.rejects(access(join(tempDir, 'accounts.json')), { code: 'ENOENT' });
+    await assert.rejects(access(join(temp.path, 'accounts.json')), { code: 'ENOENT' });
   });
 
   it('reports no accounts when refreshing an empty map', async () => {

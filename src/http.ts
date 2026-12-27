@@ -1,109 +1,66 @@
-import type { IncomingMessage, RequestOptions as NodeRequestOptions } from 'node:http';
+import type { IncomingHttpHeaders, IncomingMessage, RequestOptions as NodeRequestOptions } from 'node:http';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { HttpError, httpError } from './errors.ts';
 import type { HttpResponse, RequestOptions } from './types.ts';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
-const DEFAULT_RETRY_DELAYS = [2000, 5000, 10000];
+export const DEFAULT_RETRY_DELAYS = [2000, 5000, 10000];
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD']);
-const MAX_ERROR_TEXT = 300;
 
-/**
- * Error thrown for failed HTTP responses or invalid JSON payloads.
- */
-export class HttpError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly body?: string;
-
-  constructor(message: string, status: number, code = '', body?: string) {
-    super(message);
-    this.name = 'HttpError';
-    this.status = status;
-    this.code = code;
-    if (body !== undefined) {
-      this.body = body;
-    }
-  }
-}
-
-/**
- * Parse an Epic or plain-text error body into a code and message.
- * Plain-text bodies are truncated so callers do not echo raw payloads.
- *
- * @param text - Raw response body.
- * @returns The parsed error code and message.
- */
-export const parseError = (text: string): { code: string; message: string } => {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return { code: '', message: '' };
-  }
-
-  let data: unknown;
-  try {
-    data = JSON.parse(trimmed);
-  } catch {
-    data = trimmed;
-  }
-
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { code: '', message: trimmed.slice(0, MAX_ERROR_TEXT) };
-  }
-
-  const record = data as Record<string, unknown>;
-  const pick = (...keys: string[]): string => {
-    for (const key of keys) {
-      const value = record[key];
-      if (typeof value === 'string' && value.trim()) {
-        return value.trim();
-      }
-    }
-
-    return '';
-  };
-  const numeric = record.numericErrorCode;
-  const code = pick('errorCode', 'error') || (typeof numeric === 'number' || typeof numeric === 'string' ? String(numeric).trim() : '');
-  return {
-    code,
-    message: pick('errorMessage', 'error_description', 'message', 'errorCode', 'error')
-  };
+const headerValue = (headers: IncomingHttpHeaders, name: string): string | undefined => {
+  const value = headers[name];
+  return Array.isArray(value) ? value[0] : value;
 };
 
 /**
- * Build an {@link HttpError} from a non-successful HTTP response.
+ * Parse a `Retry-After` header into epoch milliseconds when retrying is allowed.
+ * Accepts delta-seconds or an HTTP-date and returns `undefined` when missing or invalid.
  *
- * @param response - Failed HTTP response.
- * @param context - Optional label describing the request.
- * @returns An {@link HttpError} containing the parsed code, message, and raw body.
+ * @param headers - Response headers.
+ * @param now - Current time in milliseconds.
+ * @returns The retry time in epoch milliseconds, or `undefined`.
  */
-export const httpError = (response: HttpResponse, context?: string): HttpError => {
-  const { code, message } = parseError(response.text);
-  const prefix = context ? `${context}: ` : '';
-  const detail = message ? `: ${message}` : '';
-  return new HttpError(`${prefix}Request failed (HTTP ${response.status})${detail}`, response.status, code, response.text);
+export const parseRetryAfter = (headers: IncomingHttpHeaders, now = Date.now()): number | undefined => {
+  const value = headerValue(headers, 'retry-after');
+  if (!value) {
+    return undefined;
+  }
+
+  const seconds = Number(value);
+  const until = Number.isFinite(seconds) ? now + seconds * 1000 : Date.parse(value);
+  return Number.isFinite(until) && until >= now ? until : undefined;
 };
 
 const sendRequest = (target: URL, method: string, options: RequestOptions, timeoutMs: number): Promise<HttpResponse> =>
   new Promise((resolve, reject) => {
-    const requestOptions: NodeRequestOptions = { method, headers: options.headers };
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+    const fail = (error: unknown): void => {
+      reject(timeoutSignal.aborted ? new Error(`Request timed out after ${timeoutMs}ms: ${method} ${target.origin}`) : error);
+    };
+    const requestOptions: NodeRequestOptions = { method, headers: options.headers, signal };
     const onResponse = (response: IncomingMessage): void => {
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('end', () => {
         resolve({ status: response.statusCode ?? 0, headers: response.headers, text: Buffer.concat(chunks).toString('utf8') });
       });
-      response.on('error', reject);
+      response.on('error', fail);
     };
 
-    const req = target.protocol === 'http:'
-      ? httpRequest(target, requestOptions, onResponse)
-      : httpsRequest(target, requestOptions, onResponse);
-    req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error(`Request timed out after ${timeoutMs}ms: ${method} ${target.origin}`));
-    });
-    req.on('error', reject);
+    let req: ReturnType<typeof httpRequest>;
+    try {
+      req = target.protocol === 'http:'
+        ? httpRequest(target, requestOptions, onResponse)
+        : httpsRequest(target, requestOptions, onResponse);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+
+    req.on('error', fail);
     if (options.body !== undefined) {
       req.write(options.body);
     }
@@ -112,13 +69,14 @@ const sendRequest = (target: URL, method: string, options: RequestOptions, timeo
   });
 
 /**
- * Send an HTTP or HTTPS request with timeout and retry handling.
- * `GET` and `HEAD` retry network errors and 429/5xx responses with a 2s/5s/10s
- * backoff by default; other methods never retry unless `retryDelays` is passed.
- * A `Retry-After` header on 429 or 503 overrides the configured delay for that attempt.
+ * Send an HTTP or HTTPS request with a total deadline, optional shutdown signal,
+ * and retry handling. `GET` and `HEAD` retry network errors and 429/5xx responses
+ * with a 2s/5s/10s backoff by default; other methods never retry unless
+ * `retryDelays` is passed. A `Retry-After` header on 429 or 503 overrides the
+ * configured delay for that attempt.
  *
  * @param url - Absolute `http:` or `https:` URL.
- * @param options - Request method, headers, body, timeout, and retry policy.
+ * @param options - Request method, headers, body, timeout, signal, and retry policy.
  * @returns The raw response, including non-2xx statuses.
  */
 export const request = async (url: string, options: RequestOptions = {}): Promise<HttpResponse> => {
@@ -132,31 +90,24 @@ export const request = async (url: string, options: RequestOptions = {}): Promis
   const retryDelays = options.retryDelays ?? (IDEMPOTENT_METHODS.has(method) ? DEFAULT_RETRY_DELAYS : []);
   for (let attempt = 0; ; attempt += 1) {
     const delay = retryDelays[attempt];
+    let response: HttpResponse;
     try {
-      const response = await sendRequest(target, method, options, timeoutMs);
-      if ((response.status !== 429 && response.status < 500) || delay === undefined) {
-        return response;
-      }
-
-      let waitMs = delay;
-      const header = response.headers['retry-after'];
-      const retryAfter = Array.isArray(header) ? header[0] : header;
-      if ((response.status === 429 || response.status === 503) && retryAfter) {
-        const seconds = Number(retryAfter);
-        const parsed = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          waitMs = parsed;
-        }
-      }
-
-      await sleep(waitMs);
+      response = await sendRequest(target, method, options, timeoutMs);
     } catch (error) {
-      if (delay === undefined) {
+      if (delay === undefined || options.signal?.aborted) {
         throw error;
       }
 
-      await sleep(delay);
+      await sleep(delay, undefined, options.signal ? { signal: options.signal } : undefined);
+      continue;
     }
+
+    if ((response.status !== 429 && response.status < 500) || delay === undefined) {
+      return response;
+    }
+
+    const until = response.status === 429 || response.status === 503 ? parseRetryAfter(response.headers) : undefined;
+    await sleep(until === undefined ? delay : Math.max(0, until - Date.now()), undefined, options.signal ? { signal: options.signal } : undefined);
   }
 };
 
