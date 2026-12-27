@@ -36,7 +36,6 @@ export const makeSession = (overrides: Partial<AccountSession> = {}): AccountSes
   accessToken: 'access-token',
   refreshToken: 'refresh-token',
   expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  refreshExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   dpopPrivateKey: 'not-a-key',
   ...overrides
 });
@@ -53,8 +52,8 @@ export const makeGame = (overrides: Partial<FreeGame> = {}): FreeGame => ({
   originalPrice: 1999,
   discountPrice: 0,
   currencyCode: 'USD',
-  start: '2026-12-17T00:00:00.000Z',
-  end: '2026-12-24T00:00:00.000Z',
+  start: '2026-12-27T16:00:00.000Z',
+  end: '2026-12-28T16:00:00.000Z',
   source: 'feed',
   catalogItemIds: [],
   ...overrides
@@ -105,7 +104,7 @@ export const startServer = async (handler: ServerHandler) => {
   };
 };
 
-export const makeTempDir = (prefix: string): Promise<string> => mkdtemp(join(tmpdir(), prefix));
+const makeTempDir = (prefix: string): Promise<string> => mkdtemp(join(tmpdir(), prefix));
 
 export const useTempDataDir = (prefix: string): { readonly path: string } => {
   const state = { path: '' };

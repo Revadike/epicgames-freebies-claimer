@@ -1,5 +1,6 @@
 import type { KeyObject } from 'node:crypto';
 import { createPrivateKey, createPublicKey, generateKeyPair, hash, randomBytes, sign } from 'node:crypto';
+import type { IncomingHttpHeaders } from 'node:http';
 import { promisify } from 'node:util';
 import { errorMessage, HttpError, httpError } from '../errors.ts';
 import { request, requestJson } from '../http.ts';
@@ -8,8 +9,14 @@ import { readAltCallback, startLoopback } from './callback.ts';
 import { ACCOUNT_BASE, ALT_REDIRECT_URI, API_UA, CLIENT_ID, CLIENT_SECRET, EXCHANGE_URL, LOGIN_TIMEOUT_MS, SCOPES, TOKEN_TIMEOUT_MS, TOKEN_URL } from './constants.ts';
 
 const AUTH_ERROR_MARKERS = ['invalid_grant', 'invalid_refresh_token', 'invalid_token', 'token_not_found', 'token_revoked', 'access_denied'];
+const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
 const generateKeyPairAsync = promisify(generateKeyPair);
+
+const dpopNonceFrom = (headers: IncomingHttpHeaders): string | undefined => {
+  const header = headers['dpop-nonce'];
+  return Array.isArray(header) ? header[0] : header;
+};
 
 /**
  * Error indicating the stored refresh token or authorization is no longer valid.
@@ -48,15 +55,14 @@ export const isAuthExpired = (error: unknown): boolean => {
 /**
  * Create an ES256 DPoP proof JWT for one HTTP request.
  *
- * @param privateKey - P-256 private key as a PEM string or KeyObject.
+ * @param privateKey - P-256 private key as a KeyObject.
  * @param method - HTTP method bound to the proof.
  * @param rawUrl - Request URL; query and fragment are stripped for `htu`.
  * @param nonce - Optional server-provided DPoP nonce.
  * @returns Compact JWT formatted as a `dpop+jwt` proof.
  */
-export const createDpopProof = (privateKey: string | KeyObject, method: string, rawUrl: string, nonce?: string): string => {
-  const key = typeof privateKey === 'string' ? createPrivateKey(privateKey) : privateKey;
-  const jwk = createPublicKey(key).export({ format: 'jwk' }) as { kty?: string; crv?: string; x?: string; y?: string };
+export const createDpopProof = (privateKey: KeyObject, method: string, rawUrl: string, nonce?: string): string => {
+  const jwk = createPublicKey(privateKey).export({ format: 'jwk' }) as { kty?: string; crv?: string; x?: string; y?: string };
   if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) {
     throw new Error('DPoP key must be an EC P-256 key');
   }
@@ -73,14 +79,14 @@ export const createDpopProof = (privateKey: string | KeyObject, method: string, 
     ...(nonce ? { nonce } : {})
   };
   const input = `${Buffer.from(JSON.stringify(header)).toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
-  const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
+  const signature = sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' });
   return `${input}.${signature.toString('base64url')}`;
 };
 
-interface TokenGrant { accessToken: string; refreshToken: string; accountId: string; displayName: string; expiresAt: string; refreshExpiresAt: string }
+interface TokenGrant { accessToken: string; refreshToken: string; accountId: string; displayName: string; expiresAt: string }
 interface TokenResult { grant: TokenGrant; nonce: string }
 
-const resolveExpiry = (value: string | undefined, ttl: number | string | undefined, now: number, fallbackSeconds = 0): string => {
+const resolveExpiry = (value: string | undefined, ttl: number | string | undefined, now: number): string => {
   if (value) {
     const parsed = Date.parse(value);
     if (!Number.isNaN(parsed)) {
@@ -88,7 +94,7 @@ const resolveExpiry = (value: string | undefined, ttl: number | string | undefin
     }
   }
 
-  const seconds = ttl === undefined || ttl === '' ? fallbackSeconds : Number(ttl);
+  const seconds = ttl === undefined || ttl === '' ? 3600 : Number(ttl);
   return Number.isFinite(seconds) && seconds > 0 ? new Date(now + seconds * 1000).toISOString() : '';
 };
 
@@ -100,22 +106,17 @@ const parseTokenResponse = (text: string): TokenResponse | undefined => {
   }
 };
 
-const isSuccessfulToken = (status: number, data: TokenResponse | undefined): data is TokenResponse & { access_token: string } => {
-  if (status < 200 || status >= 300) {
-    return false;
-  }
-
-  const hasError = data?.error || data?.errorCode || data?.errorMessage || data?.error_description;
-  return !hasError && Boolean(data?.access_token);
-};
+const isSuccessfulToken = (status: number, data: TokenResponse | undefined): data is TokenResponse & { access_token: string } =>
+  status >= 200 && status < 300 &&
+  Boolean(data?.access_token) &&
+  !data?.error && !data?.errorCode && !data?.errorMessage && !data?.error_description;
 
 const tokenGrant = (data: TokenResponse & { access_token: string }, now: number): TokenGrant => ({
   accessToken: data.access_token,
   refreshToken: data.refresh_token ?? '',
   accountId: data.account_id ?? '',
   displayName: data.displayName || data.display_name || '',
-  expiresAt: resolveExpiry(data.expires_at, data.expires_in, now, 3600),
-  refreshExpiresAt: resolveExpiry(data.refresh_expires_at, data.refresh_expires_in ?? data.refresh_expires, now)
+  expiresAt: resolveExpiry(data.expires_at, data.expires_in, now)
 });
 
 const tokenRequest = async (params: Record<string, string>, privateKey: KeyObject, dpopNonce = ''): Promise<TokenResult> => {
@@ -135,16 +136,15 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
       retryDelays: [],
       timeoutMs: TOKEN_TIMEOUT_MS
     });
-    const header = response.headers['dpop-nonce'];
-    const nextNonce = Array.isArray(header) ? header[0] : header;
-    const latestNonce = nextNonce || nonce;
+    const nextNonce = dpopNonceFrom(response.headers);
     const data = parseTokenResponse(response.text);
     if (isSuccessfulToken(response.status, data)) {
-      return { grant: tokenGrant(data, Date.now()), nonce: latestNonce };
+      return { grant: tokenGrant(data, Date.now()), nonce: nextNonce || nonce };
     }
 
     const code = data?.errorCode || data?.error || '';
-    if (attempt === 0 && (code === 'use_dpop_nonce' || code === 'invalid_dpop_proof' || nextNonce)) {
+    const canRetryDpop = code === 'use_dpop_nonce' || code === 'invalid_dpop_proof' || Boolean(nextNonce);
+    if (attempt === 0 && canRetryDpop) {
       nonce = nextNonce ?? '';
       continue;
     }
@@ -152,9 +152,6 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
     throw httpError(response, 'Token request');
   }
 };
-
-const fetchProfile = (accessToken: string, accountId: string): Promise<AccountProfile> =>
-  requestJson<AccountProfile>(`${ACCOUNT_BASE}/account/api/public/account/${encodeURIComponent(accountId)}`, { headers: { 'Authorization': `Bearer ${accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } });
 
 const exchangeCode = async (easAccessToken: string): Promise<string> => {
   const exchange = await requestJson<ExchangeResponse>(`${EXCHANGE_URL}?consumingClientId=${encodeURIComponent(CLIENT_ID)}`, {
@@ -187,7 +184,6 @@ const buildSession = (
     accessToken: grant.accessToken,
     refreshToken: grant.refreshToken,
     expiresAt: grant.expiresAt,
-    refreshExpiresAt: grant.refreshExpiresAt,
     dpopPrivateKey
   };
 };
@@ -246,7 +242,7 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
     throw new Error('EG1 token response is missing required fields');
   }
 
-  const profile = await fetchProfile(grant.accessToken, grant.accountId).catch(() => undefined);
+  const profile = await requestJson<AccountProfile>(`${ACCOUNT_BASE}/account/api/public/account/${encodeURIComponent(grant.accountId)}`, { headers: { 'Authorization': `Bearer ${grant.accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } }).catch(() => undefined);
   return {
     accountId: grant.accountId,
     session: buildSession(grant, eas.grant.displayName, profile, locale, pem)
@@ -284,8 +280,7 @@ export const refresh = async (session: AccountSession): Promise<AccountSession> 
     ...session,
     accessToken: grant.accessToken,
     refreshToken: grant.refreshToken || session.refreshToken,
-    expiresAt: grant.expiresAt,
-    refreshExpiresAt: grant.refreshExpiresAt || session.refreshExpiresAt
+    expiresAt: grant.expiresAt
   };
 };
 
@@ -293,12 +288,11 @@ export const refresh = async (session: AccountSession): Promise<AccountSession> 
  * Refresh the session when its access token is missing or expires within the margin.
  *
  * @param session - Current account session.
- * @param marginMs - Refresh margin before access token expiry in milliseconds.
  * @returns The same session when still fresh, otherwise a refreshed session.
  */
-export const ensureFresh = async (session: AccountSession, marginMs = 5 * 60 * 1000): Promise<AccountSession> => {
+export const ensureFresh = async (session: AccountSession): Promise<AccountSession> => {
   const expiresAt = Date.parse(session.expiresAt);
-  if (session.accessToken && !Number.isNaN(expiresAt) && expiresAt - marginMs > Date.now()) {
+  if (session.accessToken && !Number.isNaN(expiresAt) && expiresAt - REFRESH_MARGIN_MS > Date.now()) {
     return session;
   }
 

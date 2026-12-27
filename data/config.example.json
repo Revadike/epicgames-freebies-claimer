@@ -1,6 +1,4 @@
 {
-  "country": "US",
-  "locale": "en-US",
   "loop": false,
   "delay": 1440,
   "checkForUpdates": true,

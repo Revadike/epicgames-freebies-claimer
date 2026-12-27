@@ -2,7 +2,7 @@
 
 - **Account**: An Epic Games account stored locally with its login session and regional preferences.
 - **Account Session**: The stored login state for an account, including access and refresh tokens, expiry times, profile details, and the DPoP key.
-- **Data Directory**: The folder holding configuration, stored accounts, update cache, and daily logs.
+- **Data Directory**: The folder holding configuration, stored accounts, and daily logs.
 - **Free Game**: An Epic Games Store promotion currently offered at no cost during its active window.
 - **Discovery**: The process of finding active and upcoming free games from Epic's store sources.
 - **Game Evaluation**: The per-game check of catalog details, ownership, code-only status, and zero-price eligibility before a claim.

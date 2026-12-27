@@ -4,6 +4,42 @@
       "searchStore": {
         "elements": [
           {
+            "id": "c44e9c5a41fd409baca8acb28887ecd8",
+            "namespace": "d5241c76f178492ea1540fce45616757",
+            "title": "Monument Valley 3",
+            "offerType": "BASE_GAME",
+            "isCodeRedemptionOnly": false,
+            "catalogNs": {
+              "mappings": [
+                {
+                  "pageSlug": "monument-valley-3-e8f642",
+                  "pageType": "productHome"
+                }
+              ]
+            },
+            "price": {
+              "totalPrice": {
+                "originalPrice": 1499,
+                "discountPrice": 0,
+                "currencyCode": "USD"
+              },
+              "lineOffers": [
+                {
+                  "appliedRules": [
+                    {
+                      "startDate": "2026-12-27T16:00:00.000Z",
+                      "endDate": "2026-12-28T16:00:00.000Z",
+                      "discountSetting": {
+                        "discountType": "PERCENTAGE",
+                        "discountPercentage": 0
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
             "id": "weekly-offer",
             "namespace": "weekly-ns",
             "title": "Weekly Freebie",
@@ -31,8 +67,8 @@
                 {
                   "appliedRules": [
                     {
-                      "startDate": "2026-12-17T00:00:00.000Z",
-                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "startDate": "2026-12-27T00:00:00.000Z",
+                      "endDate": "2027-01-03T00:00:00.000Z",
                       "discountSetting": {
                         "discountType": "PERCENTAGE",
                         "discountPercentage": 0
@@ -267,8 +303,8 @@
           }
         ],
         "paging": {
-          "count": 12,
-          "total": 12
+          "count": 13,
+          "total": 13
         }
       }
     }

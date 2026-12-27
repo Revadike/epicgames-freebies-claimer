@@ -1,11 +1,12 @@
 import { setTimeout } from 'node:timers/promises';
 import type { SessionHandle } from './accounts.ts';
-import { findOwned } from './epic/api.ts';
+import { epicClient, findOwned } from './epic/api.ts';
 import { isAuthExpired } from './epic/auth.ts';
-import { epicClient } from './epic/client.ts';
 import { POLL_ATTEMPTS, POLL_INTERVAL_MS } from './epic/constants.ts';
 import { errorMessage } from './errors.ts';
 import type { Entitlement, EpicClient, FreeGame, QuickPurchaseResult } from './types.ts';
+
+const ACCEPTED_PURCHASE_STATUSES = new Set(['SUCCESS', 'REACHED_PURCHASE_LIMIT']);
 
 interface GameEvaluation {
   catalogError: string;
@@ -46,8 +47,7 @@ export const evaluateGame = async (
   let catalogError = '';
   try {
     catalogItemIds = await handle.withTokenRetry((token) =>
-      client.fetchCatalogItems(token, game.namespace, game.offerId, country, locale, options.signal)
-    );
+      client.fetchCatalogItems(token, game.namespace, game.offerId, country, locale, options.signal));
   } catch (error) {
     if (isAuthExpired(error)) {
       throw error;
@@ -113,7 +113,7 @@ export const purchaseGame = async (
   const rawStatus = purchase.quickPurchaseStatus.trim();
   const status = rawStatus.toUpperCase();
   const detail = purchase.reasonCode ? `${rawStatus} (${purchase.reasonCode})` : rawStatus;
-  if (status !== 'SUCCESS' && status !== 'REACHED_PURCHASE_LIMIT') {
+  if (!ACCEPTED_PURCHASE_STATUSES.has(status)) {
     return { outcome: 'rejected', orderId: purchase.orderId, detail: detail || 'purchase rejected' };
   }
 

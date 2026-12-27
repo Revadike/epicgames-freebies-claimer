@@ -11,24 +11,20 @@ const entitlements = JSON.parse(
 ) as Entitlement[];
 
 describe('findOwned', () => {
-  it('matches an active entitlement by catalog item id in the same namespace', () => {
-    const owned = findOwned(
+  it('matches active entitlements by catalog item id or offer id case-insensitively', () => {
+    const catalogMatch = findOwned(
       entitlements,
       makeGame({ namespace: 'weekly-ns', offerId: 'weekly-offer', catalogItemIds: ['cat-weekly'] })
     );
-    assert.equal(owned?.id, 'ent-1');
-  });
+    assert.equal(catalogMatch?.id, 'ent-1');
 
-  it('matches an active entitlement by offer id when catalog ids are absent', () => {
-    const owned = findOwned(
+    const offerMatch = findOwned(
       entitlements,
       makeGame({ namespace: 'weekly-ns', offerId: 'cat-weekly', catalogItemIds: [] })
     );
-    assert.equal(owned?.id, 'ent-1');
-  });
+    assert.equal(offerMatch?.id, 'ent-1');
 
-  it('compares namespace, catalog item id, and status case-insensitively', () => {
-    const owned = findOwned(
+    const caseMatch = findOwned(
       [
         {
           id: 'ent-case',
@@ -40,29 +36,24 @@ describe('findOwned', () => {
       ],
       makeGame({ namespace: 'weekly-ns', offerId: '', catalogItemIds: ['cat-weekly'] })
     );
-    assert.equal(owned?.id, 'ent-case');
+    assert.equal(caseMatch?.id, 'ent-case');
+
+    const ordered = [...entitlements].reverse();
+    assert.equal(
+      findOwned(ordered, makeGame({ namespace: 'weekly-ns', offerId: 'weekly-offer', catalogItemIds: ['cat-weekly'] }))?.id,
+      'ent-1'
+    );
+    assert.equal(
+      findOwned(ordered, makeGame({ namespace: 'other-ns', offerId: 'other-offer', catalogItemIds: ['cat-weekly'] }))?.id,
+      'ent-3'
+    );
   });
 
-  it('ignores revoked entitlements and entitlements in other namespaces', () => {
+  it('ignores revoked, missing, and empty entitlements', () => {
     assert.equal(
       findOwned(entitlements, makeGame({ namespace: 'bundle-ns', offerId: 'bundle-offer', catalogItemIds: ['cat-bundle'] })),
       undefined
     );
-
-    const ordered = [...entitlements].reverse();
-    const owned = findOwned(
-      ordered,
-      makeGame({ namespace: 'weekly-ns', offerId: 'weekly-offer', catalogItemIds: ['cat-weekly'] })
-    );
-    assert.equal(owned?.id, 'ent-1');
-    const other = findOwned(
-      ordered,
-      makeGame({ namespace: 'other-ns', offerId: 'other-offer', catalogItemIds: ['cat-weekly'] })
-    );
-    assert.equal(other?.id, 'ent-3');
-  });
-
-  it('returns undefined when no ids are available or nothing matches', () => {
     assert.equal(findOwned(entitlements, makeGame({ namespace: 'weekly-ns', offerId: '', catalogItemIds: [] })), undefined);
     assert.equal(findOwned(entitlements, makeGame({ namespace: 'missing-ns', offerId: 'missing-offer' })), undefined);
     assert.equal(findOwned([], makeGame({})), undefined);

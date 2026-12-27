@@ -17,8 +17,7 @@ const makeHandle = (overrides: Partial<SessionHandle> = {}): SessionHandle => ({
   label: LABEL,
   country: 'US',
   locale: 'en-US',
-  ensureFresh: async () => false,
-  refresh: async () => false,
+  ensureFresh: async () => {},
   withTokenRetry: async (action) => action('access-token'),
   ...overrides
 });
@@ -152,24 +151,22 @@ describe('game purchase', () => {
     });
   });
 
-  it('reports rejected statuses with reason details', async () => {
-    const client = makeClient({
+  it('reports rejected statuses and unexpected purchase failures', async () => {
+    const rejected = makeClient({
       quickPurchase: async () => ({ quickPurchaseStatus: 'FAILED', reasonCode: 'NOT_ELIGIBLE', orderId: 'order-3' })
     });
-    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client }), {
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: rejected }), {
       outcome: 'rejected',
       orderId: 'order-3',
       detail: 'FAILED (NOT_ELIGIBLE)'
     });
-  });
 
-  it('turns unexpected purchase failures into error outcomes', async () => {
-    const client = makeClient({
+    const failed = makeClient({
       quickPurchase: async () => {
         throw new Error('purchase failed');
       }
     });
-    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client }), {
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: failed }), {
       outcome: 'error',
       orderId: '',
       detail: 'purchase failed'
@@ -319,12 +316,12 @@ describe('inspect', () => {
       fetchEntitlements: async () => [makeEntitlement()]
     });
     const logger = makeLogger();
-    const result = await inspect(makeAccounts(), makeConfig(), logger, { client });
+    const result = await inspect(makeAccounts(), logger, { client });
     assert.deepEqual(result, { authExpired: false, failed: false });
     assert.deepEqual(logger.infos, [
       'Found 1 active and 1 upcoming freebie(s) (US/en-US)',
-      'Active: Game [game] 2026-12-17T00:00:00.000Z -> 2026-12-24T00:00:00.000Z (BASE_GAME weekly-ns/weekly-offer)',
-      'Upcoming: Next Game [next-game] 2026-12-17T00:00:00.000Z -> 2026-12-24T00:00:00.000Z (BASE_GAME)',
+      'Active: Game [game] 2026-12-27T16:00:00.000Z -> 2026-12-28T16:00:00.000Z (BASE_GAME weekly-ns/weekly-offer)',
+      'Upcoming: Next Game [next-game] 2026-12-27T16:00:00.000Z -> 2026-12-28T16:00:00.000Z (BASE_GAME)',
       `${LABEL}: Game: owned; free (price guard ok)`
     ]);
   });
@@ -339,12 +336,12 @@ describe('inspect', () => {
       }
     });
     const logger = makeLogger();
-    const result = await inspect({}, makeConfig(), logger, { client });
+    const result = await inspect({}, logger, { client });
     assert.deepEqual(result, { authExpired: false, failed: false });
     assert.equal(entitlementCalls, 0);
     assert.deepEqual(logger.infos, [
       'Found 1 active and 0 upcoming freebie(s) (US/en-US)',
-      'Active: Game [game] 2026-12-17T00:00:00.000Z -> 2026-12-24T00:00:00.000Z (BASE_GAME weekly-ns/weekly-offer)',
+      'Active: Game [game] 2026-12-27T16:00:00.000Z -> 2026-12-28T16:00:00.000Z (BASE_GAME weekly-ns/weekly-offer)',
       'No accounts configured; showing unauthenticated discovery only'
     ]);
   });
@@ -356,7 +353,7 @@ describe('inspect', () => {
       }
     });
     const logger = makeLogger();
-    const result = await inspect(makeAccounts(), makeConfig(), logger, { client });
+    const result = await inspect(makeAccounts(), logger, { client });
     assert.deepEqual(result, { authExpired: false, failed: true });
     assert.deepEqual(logger.errors, ['Discovery failed for US/en-US: network down']);
   });

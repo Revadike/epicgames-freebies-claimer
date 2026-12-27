@@ -8,6 +8,8 @@ import type { HttpResponse, RequestOptions } from './types.ts';
 const DEFAULT_TIMEOUT_MS = 20_000;
 export const DEFAULT_RETRY_DELAYS = [2000, 5000, 10000];
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD']);
+const RETRY_AFTER_STATUSES = new Set([429, 503]);
+const PROTOCOLS = new Set(['http:', 'https:']);
 
 const headerValue = (headers: IncomingHttpHeaders, name: string): string | undefined => {
   const value = headers[name];
@@ -22,7 +24,7 @@ const headerValue = (headers: IncomingHttpHeaders, name: string): string | undef
  * @param now - Current time in milliseconds.
  * @returns The retry time in epoch milliseconds, or `undefined`.
  */
-export const parseRetryAfter = (headers: IncomingHttpHeaders, now = Date.now()): number | undefined => {
+const parseRetryAfter = (headers: IncomingHttpHeaders, now = Date.now()): number | undefined => {
   const value = headerValue(headers, 'retry-after');
   if (!value) {
     return undefined;
@@ -68,6 +70,20 @@ const sendRequest = (target: URL, method: string, options: RequestOptions, timeo
     req.end();
   });
 
+const sleepWithSignal = (ms: number, signal?: AbortSignal): Promise<void> =>
+  sleep(ms, undefined, signal ? { signal } : undefined);
+
+const retryDelayFor = (response: HttpResponse, delay: number): number => {
+  if (!RETRY_AFTER_STATUSES.has(response.status)) {
+    return delay;
+  }
+
+  const until = parseRetryAfter(response.headers);
+  return until === undefined ? delay : Math.max(0, until - Date.now());
+};
+
+const isRetryableStatus = (status: number): boolean => status === 429 || status >= 500;
+
 /**
  * Send an HTTP or HTTPS request with a total deadline, optional shutdown signal,
  * and retry handling. `GET` and `HEAD` retry network errors and 429/5xx responses
@@ -81,33 +97,33 @@ const sendRequest = (target: URL, method: string, options: RequestOptions, timeo
  */
 export const request = async (url: string, options: RequestOptions = {}): Promise<HttpResponse> => {
   const target = new URL(url);
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+  if (!PROTOCOLS.has(target.protocol)) {
     throw new Error(`Unsupported protocol: ${target.protocol}`);
   }
 
   const method = (options.method ?? 'GET').toUpperCase();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retryDelays = options.retryDelays ?? (IDEMPOTENT_METHODS.has(method) ? DEFAULT_RETRY_DELAYS : []);
-  for (let attempt = 0; ; attempt += 1) {
-    const delay = retryDelays[attempt];
-    let response: HttpResponse;
+  const delays = [...retryDelays, undefined];
+  let attempt = 0;
+  while (true) {
+    const delay = delays[attempt];
     try {
-      response = await sendRequest(target, method, options, timeoutMs);
+      const response = await sendRequest(target, method, options, timeoutMs);
+      if (!isRetryableStatus(response.status) || delay === undefined) {
+        return response;
+      }
+
+      await sleepWithSignal(retryDelayFor(response, delay), options.signal);
     } catch (error) {
       if (delay === undefined || options.signal?.aborted) {
         throw error;
       }
 
-      await sleep(delay, undefined, options.signal ? { signal: options.signal } : undefined);
-      continue;
+      await sleepWithSignal(delay, options.signal);
     }
 
-    if ((response.status !== 429 && response.status < 500) || delay === undefined) {
-      return response;
-    }
-
-    const until = response.status === 429 || response.status === 503 ? parseRetryAfter(response.headers) : undefined;
-    await sleep(until === undefined ? delay : Math.max(0, until - Date.now()), undefined, options.signal ? { signal: options.signal } : undefined);
+    attempt += 1;
   }
 };
 

@@ -32,8 +32,8 @@ Follow output with `docker logs -f epic-freebies`. Daily log files are written u
 
 ## Config and accounts persistence
 
-- `/app/data` holds `config.json`, `accounts.json`, `update-check.json`, and daily logs under `logs/`. Mount it as a volume or bind mount to keep data across container recreation.
-- Edit `config.json` in the volume to change settings such as `country`, `locale`, `loop`, `delay`, or notifications.
+- `/app/data` holds `config.json`, `accounts.json`, and daily logs under `logs/`. Mount it as a volume or bind mount to keep data across container recreation.
+- Edit `config.json` in the volume to change settings such as `loop`, `delay`, or notifications.
 - Refresh tokens rotate on every run and are written back to `accounts.json` immediately; keep the volume mounted so the rotated tokens persist.
 
 ## Notifications

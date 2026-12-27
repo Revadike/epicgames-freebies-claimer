@@ -1,11 +1,11 @@
-import { createSessionHandle, loginExpiredMessage, selectAccounts } from './accounts.ts';
+import { createSessionHandle, reportAccountError, selectAccounts } from './accounts.ts';
 import type { SessionHandle } from './accounts.ts';
 import { evaluateGame } from './checks.ts';
-import { isAuthExpired } from './epic/auth.ts';
-import { epicClient } from './epic/client.ts';
+import { epicClient } from './epic/api.ts';
+import { DEFAULT_COUNTRY, DEFAULT_LOCALE } from './epic/constants.ts';
 import { errorMessage } from './errors.ts';
 import type { Logger } from './logger.ts';
-import type { Accounts, AccountSession, Config, Discovery, EpicClient, FreeGame, InspectResult } from './types.ts';
+import type { Accounts, AccountSession, Discovery, EpicClient, FreeGame, InspectResult } from './types.ts';
 
 // Accounts sharing one store country and locale.
 interface RegionGroup {
@@ -14,17 +14,17 @@ interface RegionGroup {
   entries: [string, AccountSession][];
 }
 
-// Group selected accounts by effective store region; config region with no entries when none are selected.
-const groupRegions = (accounts: Accounts, config: Config, selector?: string): Map<string, RegionGroup> => {
+// Group selected accounts by effective store region; defaults with no entries when none are selected.
+const groupRegions = (accounts: Accounts, selector?: string): Map<string, RegionGroup> => {
   const entries = selectAccounts(accounts, selector);
   if (entries.length === 0) {
-    return new Map([['config', { country: config.country, locale: config.locale, entries: [] }]]);
+    return new Map([['default', { country: DEFAULT_COUNTRY, locale: DEFAULT_LOCALE, entries: [] }]]);
   }
 
   const regions = new Map<string, RegionGroup>();
   for (const [accountId, session] of entries) {
-    const country = session.country || config.country;
-    const locale = session.locale || config.locale;
+    const country = session.country || DEFAULT_COUNTRY;
+    const locale = session.locale || DEFAULT_LOCALE;
     const key = `${country}|${locale}`;
     const region = regions.get(key) ?? { country, locale, entries: [] };
     region.entries.push([accountId, session]);
@@ -80,13 +80,7 @@ const inspectAccount = async (
 
     return 'ok';
   } catch (error) {
-    if (isAuthExpired(error)) {
-      logger.warn(loginExpiredMessage(label));
-      return 'expired';
-    }
-
-    logger.error(`Failed to inspect ${label} (${errorMessage(error)})`);
-    return 'failed';
+    return reportAccountError(error, label, logger, 'inspect').authExpired ? 'expired' : 'failed';
   }
 };
 
@@ -94,19 +88,17 @@ const inspectAccount = async (
  * Read-only inspection of discovery, ownership, and prices without purchases or notifications.
  *
  * @param accounts - Stored account map; empty for unauthenticated discovery.
- * @param config - Application configuration and fallback region.
  * @param logger - Logger for discovery and per-account status lines.
  * @param options - Optional account selector and Epic client override.
  * @returns Whether any account had expired auth or failed inspection.
  */
 export const inspect = async (
   accounts: Accounts,
-  config: Config,
   logger: Logger,
   options: { selector?: string | undefined; client?: EpicClient | undefined } = {}
 ): Promise<InspectResult> => {
   const client = options.client ?? epicClient;
-  const regions = groupRegions(accounts, config, options.selector);
+  const regions = groupRegions(accounts, options.selector);
   const result: InspectResult = { authExpired: false, failed: false };
   for (const region of regions.values()) {
     let discovery: Discovery;
@@ -125,13 +117,10 @@ export const inspect = async (
     }
 
     for (const [accountId, session] of region.entries) {
-      const handle = createSessionHandle(accounts, accountId, session, config);
+      const handle = createSessionHandle(accounts, accountId, session);
       const outcome = await inspectAccount(handle, accountId, client, discovery.active, logger);
-      if (outcome === 'expired') {
-        result.authExpired = true;
-      } else if (outcome === 'failed') {
-        result.failed = true;
-      }
+      result.authExpired ||= outcome === 'expired';
+      result.failed ||= outcome === 'failed';
     }
   }
 

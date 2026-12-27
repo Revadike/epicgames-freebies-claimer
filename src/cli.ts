@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { NO_ACCOUNTS_MESSAGE, accountLabel, listAccounts, loginAndSave, maskSelector, refreshAccounts, removeAccount } from './accounts.ts';
+import { NO_ACCOUNTS_MESSAGE, accountLabel, listAccounts, loginAndSave, maskSelector, removeAccount } from './accounts.ts';
 import { runAccounts } from './claim.ts';
 import { errorMessage } from './errors.ts';
 import { inspect } from './inspect.ts';
@@ -25,11 +25,9 @@ Options:
   --interactive              Manage accounts interactively
   --list-accounts            List stored accounts
   --remove-account <account> Remove an account by id, email, or display name
-  --refresh                  Force a token refresh (use --account to restrict)
   --inspect                  Read-only discovery, ownership, and price check
-  --dry-run                  Alias for --inspect (never purchases or notifies)
-  --account <account>        Restrict to one account by id, email, or display name
-  --data <dir>               Override the data directory (config, accounts, logs, update cache)
+  --account <account>        Restrict claim or inspect to one account by id, email, or display name
+  --data <dir>               Override the data directory (config, accounts, logs)
   --no-update-check          Skip the GitHub Releases update check
   --help                     Show this help
   --version                  Print the package version
@@ -46,9 +44,7 @@ export const parseCli = (args: string[]) => {
         'interactive': { type: 'boolean' },
         'list-accounts': { type: 'boolean' },
         'remove-account': { type: 'string' },
-        'refresh': { type: 'boolean' },
         'inspect': { type: 'boolean' },
-        'dry-run': { type: 'boolean' },
         'account': { type: 'string' },
         'data': { type: 'string' },
         'no-update-check': { type: 'boolean' },
@@ -100,6 +96,42 @@ const openReader = () => {
   };
 };
 
+type MenuAction = 'add' | 'remove' | 'exit' | null;
+
+const parseMenuAction = (answer: string): MenuAction => {
+  const choice = answer.trim().toLowerCase();
+  if (choice === '0' || choice === 'exit') {
+    return 'exit';
+  }
+
+  if (choice === '1' || choice === 'add') {
+    return 'add';
+  }
+
+  if (choice === '2' || choice === 'remove') {
+    return 'remove';
+  }
+
+  return null;
+};
+
+const accountMenuLines = (accounts: Accounts): string[] => {
+  const entries = Object.entries(accounts);
+  return entries.length === 0
+    ? [NO_ACCOUNTS_MESSAGE]
+    : entries.map(([accountId, session], index) => `${index + 1}) ${accountLabel(accountId, session)}`);
+};
+
+const removeAccountFromMenu = async (
+  accounts: Accounts,
+  selector: string,
+  print: (message: string) => void
+): Promise<void> => {
+  const entries = Object.entries(accounts);
+  const selected = entries[Number(selector) - 1]?.[0] ?? selector;
+  print((await removeAccount(accounts, selected)) ? 'Account removed' : 'Account not found');
+};
+
 // CLI-edge interactive account menu; kept out of the account domain module.
 const interactiveAccounts = async (
   accounts: Accounts,
@@ -110,13 +142,8 @@ const interactiveAccounts = async (
   let reader = openReader();
   try {
     for (;;) {
-      const entries = Object.entries(accounts);
-      if (entries.length === 0) {
-        print(NO_ACCOUNTS_MESSAGE);
-      } else {
-        entries.forEach(([accountId, session], index) => {
-          print(`${index + 1}) ${accountLabel(accountId, session)}`);
-        });
+      for (const line of accountMenuLines(accounts)) {
+        print(line);
       }
 
       print('[1] Add account  [2] Remove account  [0] Exit');
@@ -125,28 +152,30 @@ const interactiveAccounts = async (
         break;
       }
 
-      const choice = answer.trim().toLowerCase();
-      if (choice === '0' || choice === 'exit') {
+      const action = parseMenuAction(answer);
+      if (action === 'exit') {
         break;
       }
 
-      if (choice === '1' || choice === 'add') {
+      if (action === 'add') {
         // Close the reader so the login flow can read stdin for pasted callbacks.
         reader.close();
         await loginAndSave(accounts, loginOptions);
         reader = openReader();
-      } else if (choice === '2' || choice === 'remove') {
+        continue;
+      }
+
+      if (action === 'remove') {
         const selection = await reader.ask('Account number or selector: ');
         if (selection === null) {
           break;
         }
 
-        const selector = selection.trim();
-        const selected = entries[Number(selector) - 1]?.[0] ?? selector;
-        print((await removeAccount(accounts, selected)) ? 'Account removed' : 'Account not found');
-      } else {
-        print('Unknown option');
+        await removeAccountFromMenu(accounts, selection.trim(), print);
+        continue;
       }
+
+      print('Unknown option');
     }
   } catch (error) {
     print(errorMessage(error));
@@ -182,10 +211,15 @@ const runHeadless = async (
   process.on('SIGTERM', stop);
 
   let exitCode = 0;
+  let updateChecked = false;
   try {
     while (!controller.signal.aborted) {
       logger.info(`Epicgames Freebies Claimer (${version}) by Revadike`);
-      await checkForUpdate(config, logger, version, { signal: controller.signal });
+      if (!updateChecked) {
+        updateChecked = true;
+        await checkForUpdate(config, logger, version, { signal: controller.signal });
+      }
+
       if (controller.signal.aborted) {
         break;
       }
@@ -193,7 +227,7 @@ const runHeadless = async (
       const accounts = await loadAccounts();
       if (Object.keys(accounts).length === 0) {
         logger.info('No accounts configured; starting login');
-        await loginAndSave(accounts, { altLogin, locale: config.locale, print: logger.info });
+        await loginAndSave(accounts, { altLogin, print: logger.info });
         if (Object.keys(accounts).length === 0) {
           logger.error('Login did not store an account');
           exitCode = Math.max(exitCode, 1);
@@ -224,6 +258,36 @@ const runHeadless = async (
   return exitCode;
 };
 
+const removeStoredAccount = async (selector: string, logger: Logger): Promise<number> => {
+  const accounts = await loadAccounts();
+  if (selector && await removeAccount(accounts, selector)) {
+    logger.info('Account removed');
+    return 0;
+  }
+
+  logger.error(`Account not found: ${maskSelector(selector)}`);
+  return 1;
+};
+
+const inspectAccounts = async (selector: string | undefined, logger: Logger): Promise<number> => {
+  const accounts = await loadAccounts();
+  const result = await inspect(accounts, logger, { selector });
+  if (result.authExpired) {
+    return 2;
+  }
+
+  return result.failed ? 1 : 0;
+};
+
+const loadRunConfig = async (skipUpdateCheck: boolean): Promise<Config> => {
+  const config = await loadConfig();
+  if (skipUpdateCheck) {
+    config.checkForUpdates = false;
+  }
+
+  return config;
+};
+
 /**
  * Dispatch parsed CLI flags to the matching command and return its exit code.
  *
@@ -239,66 +303,29 @@ export const dispatch = async (values: CliValues, logger: Logger, version: strin
   const removeSelector = typeof values['remove-account'] === 'string' ? values['remove-account'] : undefined;
 
   if (login) {
-    const config = await loadConfig({ warn: logger.warn });
-    const accounts = await loadAccounts();
-    await loginAndSave(accounts, { altLogin, locale: config.locale, print: logger.info });
+    await loginAndSave(await loadAccounts(), { altLogin, print: logger.info });
     return 0;
   }
 
   if (values.interactive === true) {
-    const accounts = await loadAccounts();
-    await interactiveAccounts(accounts, { altLogin, print: logger.info });
+    await interactiveAccounts(await loadAccounts(), { altLogin, print: logger.info });
     return 0;
   }
 
   if (values['list-accounts'] === true) {
-    const accounts = await loadAccounts();
-    listAccounts(accounts, logger.info);
+    listAccounts(await loadAccounts(), logger.info);
     return 0;
   }
 
-  if (values['remove-account'] !== undefined) {
-    const accounts = await loadAccounts();
-    const removed = removeSelector ? await removeAccount(accounts, removeSelector) : false;
-    if (removed) {
-      logger.info('Account removed');
-      return 0;
-    }
-
-    logger.error(`Account not found: ${maskSelector(removeSelector ?? '')}`);
-    return 1;
+  if (removeSelector !== undefined) {
+    return removeStoredAccount(removeSelector, logger);
   }
 
-  if (values.refresh === true) {
-    const accounts = await loadAccounts();
-    const { refreshed, authExpired, failed } = await refreshAccounts(accounts, selector, logger);
-    if (refreshed.length + authExpired.length + failed.length > 0) {
-      logger.info(`Refreshed ${refreshed.length}, expired ${authExpired.length}, failed ${failed.length}`);
-    }
-
-    if (authExpired.length > 0) {
-      return 2;
-    }
-
-    return failed.length > 0 ? 1 : 0;
+  if (values.inspect === true) {
+    return inspectAccounts(selector, logger);
   }
 
-  if (values.inspect === true || values['dry-run'] === true) {
-    const config = await loadConfig({ warn: logger.warn });
-    const accounts = await loadAccounts();
-    const result = await inspect(accounts, config, logger, { selector });
-    if (result.authExpired) {
-      return 2;
-    }
-
-    return result.failed ? 1 : 0;
-  }
-
-  const config = await loadConfig({ warn: logger.warn });
-  if (values['no-update-check'] === true) {
-    config.checkForUpdates = false;
-  }
-
+  const config = await loadRunConfig(values['no-update-check'] === true);
   return runHeadless(config, logger, version, altLogin, selector);
 };
 

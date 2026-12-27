@@ -31,9 +31,9 @@ describe('cli parsing and exit codes', () => {
     assert.deepEqual(valuesFor(['--remove-account', 'player@example.test']), {
       'remove-account': 'player@example.test'
     });
-    assert.deepEqual(valuesFor(['--no-update-check', '--dry-run', '--data', 'custom-data']), {
+    assert.deepEqual(valuesFor(['--no-update-check', '--inspect', '--data', 'custom-data']), {
       'no-update-check': true,
-      'dry-run': true,
+      'inspect': true,
       'data': 'custom-data'
     });
   });
@@ -78,12 +78,5 @@ describe('cli dispatch', () => {
     assert.equal(code, 0);
     assert.deepEqual(logger.infos, ['Account removed']);
     assert.deepEqual(await loadAccounts(), {});
-  });
-
-  it('refreshes with no stored accounts without network access', async () => {
-    const logger = makeLogger();
-    const code = await dispatch(valuesFor(['--refresh']), logger, version);
-    assert.equal(code, 0);
-    assert.deepEqual(logger.infos, [NO_ACCOUNTS_MESSAGE]);
   });
 });

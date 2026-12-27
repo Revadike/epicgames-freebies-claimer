@@ -29,8 +29,7 @@ const priceOf = (offer: StoreOffer): Pick<FreeGame, 'originalPrice' | 'discountP
 
 const mappingSlug = (mappings?: Mapping[] | null): string =>
   (mappings ?? [])
-    .filter((mapping) => mapping?.pageType?.toLowerCase() === 'producthome')
-    .map((mapping) => normalizeSlug(mapping.pageSlug))
+    .map((mapping) => (mapping?.pageType?.toLowerCase() === 'producthome' ? normalizeSlug(mapping.pageSlug) : ''))
     .find(Boolean) ?? '';
 
 const offerSlug = (offer: StoreOffer): string =>
@@ -44,17 +43,16 @@ const isPlaceholder = (offer: StoreOffer, slug: string): boolean => {
   const sellerName = firstString(offer.seller?.name).toLowerCase();
   const effectiveDate = Date.parse(firstString(offer.effectiveDate));
   const text = `${title} ${firstString(offer.urlSlug).toLowerCase()} ${firstString(offer.productSlug).toLowerCase()} ${slug}`;
-  const signals = [
-    text.includes('mystery'),
-    title.includes('神秘'),
-    firstString(offer.offerType).toUpperCase() === 'OTHERS',
-    offer.isCodeRedemptionOnly === true,
-    sellerName.includes('epic dev test account'),
-    firstString(offer.seller?.id).toLowerCase() === 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn',
-    !Number.isNaN(effectiveDate) && effectiveDate >= Date.UTC(2060, 0, 1),
+  return (
+    text.includes('mystery') ||
+    title.includes('神秘') ||
+    firstString(offer.offerType).toUpperCase() === 'OTHERS' ||
+    offer.isCodeRedemptionOnly === true ||
+    sellerName.includes('epic dev test account') ||
+    firstString(offer.seller?.id).toLowerCase() === 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn' ||
+    (!Number.isNaN(effectiveDate) && effectiveDate >= Date.UTC(2060, 0, 1)) ||
     (offer.categories ?? []).some((category) => category?.path?.toLowerCase().includes('freegames/vaulted') ?? false)
-  ];
-  return signals.some(Boolean);
+  );
 };
 
 interface PromoWindow { start: number; end: number; discountType: string; discountPercentage: number }

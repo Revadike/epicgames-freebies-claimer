@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { access, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { listAccounts, refreshAccount, refreshAccounts, removeAccount } from '../src/accounts.ts';
+import { listAccounts, removeAccount } from '../src/accounts.ts';
 import { runAccount, runAccounts } from '../src/claim.ts';
 import { makeConfig, makeLogger, makeSession, useTempDataDir } from './helpers.ts';
 import type { Accounts } from '../src/types.ts';
@@ -38,54 +38,6 @@ describe('account management', () => {
     assert.equal('acct-123456' in accounts, false);
     const saved = JSON.parse(await readFile(join(temp.path, 'accounts.json'), 'utf8')) as Accounts;
     assert.deepEqual(saved, accounts);
-  });
-
-  it('rejects unknown accounts with a masked id and leaves fresh sessions untouched', async () => {
-    const logger = makeLogger();
-    await assert.rejects(
-      refreshAccount({}, 'acct-123456', logger),
-      /Unknown account: \*\*\*123456/
-    );
-
-    const session = makeSession({ expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
-    const accounts: Accounts = { 'acct-123456': session };
-    const result = await refreshAccount(accounts, 'acct-123456', logger);
-    assert.equal(result, session);
-    assert.deepEqual(logger.infos, []);
-    await assert.rejects(access(join(temp.path, 'accounts.json')), { code: 'ENOENT' });
-  });
-
-  it('reports no accounts when refreshing an empty map', async () => {
-    const logger = makeLogger();
-    const result = await refreshAccounts({}, undefined, logger);
-    assert.deepEqual(result, { refreshed: [], authExpired: [], failed: [] });
-    assert.deepEqual(logger.infos, ['No accounts configured; run --login to add one']);
-  });
-
-  it('classifies expired refresh tokens and unexpected refresh failures', async () => {
-    const accounts: Accounts = {
-      'acct-111111': makeSession({
-        displayName: 'Expired User',
-        refreshToken: '',
-        expiresAt: '2030-01-01T00:00:00.000Z'
-      }),
-      'acct-222222': makeSession({
-        displayName: 'Broken Key',
-        refreshToken: 'refresh-token',
-        expiresAt: '2030-01-01T00:00:00.000Z',
-        dpopPrivateKey: 'not-a-key'
-      })
-    };
-    const logger = makeLogger();
-    const result = await refreshAccounts(accounts, undefined, logger);
-    assert.deepEqual(result, {
-      refreshed: [],
-      authExpired: ['Expired User (***111111)'],
-      failed: ['Broken Key (***222222)']
-    });
-    assert.deepEqual(logger.warns, ['Failed to login as Expired User (***111111) (login expired; run --login)']);
-    assert.equal(logger.errors.length, 1);
-    assert.match(logger.errors[0] ?? '', /^Failed to refresh Broken Key \(\*\*\*222222\) \(/);
   });
 });
 

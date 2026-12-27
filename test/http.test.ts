@@ -115,51 +115,29 @@ describe('request and requestJson', () => {
     }
   });
 
-  it('honors Retry-After on 429 instead of the configured retry delay', async () => {
-    let attempts = 0;
-    const server = await startServer((_request, response) => {
-      attempts += 1;
-      if (attempts === 1) {
-        response.statusCode = 429;
-        response.setHeader('Retry-After', '0');
-        response.end('slow down');
-        return;
+  it('honors Retry-After instead of the configured retry delay', async () => {
+    for (const status of [429, 503]) {
+      let attempts = 0;
+      const server = await startServer((_request, response) => {
+        attempts += 1;
+        if (attempts === 1) {
+          response.statusCode = status;
+          response.setHeader('Retry-After', '0');
+          response.end('busy');
+          return;
+        }
+
+        response.end('{"ok":true}');
+      });
+      try {
+        const started = Date.now();
+        const data = await requestJson<{ ok: boolean }>(`${server.url}/rate`, { retryDelays: [5000] });
+        assert.deepEqual(data, { ok: true });
+        assert.equal(attempts, 2);
+        assert.ok(Date.now() - started < 2000);
+      } finally {
+        await server.close();
       }
-
-      response.end('{"ok":true}');
-    });
-    try {
-      const started = Date.now();
-      const data = await requestJson<{ ok: boolean }>(`${server.url}/rate`, { retryDelays: [5000] });
-      assert.deepEqual(data, { ok: true });
-      assert.equal(attempts, 2);
-      assert.ok(Date.now() - started < 2000);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('honors Retry-After on 503 instead of the configured retry delay', async () => {
-    let attempts = 0;
-    const server = await startServer((_request, response) => {
-      attempts += 1;
-      if (attempts === 1) {
-        response.statusCode = 503;
-        response.setHeader('Retry-After', '0');
-        response.end('unavailable');
-        return;
-      }
-
-      response.end('{"ok":true}');
-    });
-    try {
-      const started = Date.now();
-      const data = await requestJson<{ ok: boolean }>(`${server.url}/unavailable`, { retryDelays: [5000] });
-      assert.deepEqual(data, { ok: true });
-      assert.equal(attempts, 2);
-      assert.ok(Date.now() - started < 2000);
-    } finally {
-      await server.close();
     }
   });
 
@@ -201,45 +179,32 @@ describe('request and requestJson', () => {
     }
   });
 
-  it('timeout errors include only the method and origin, never path or query', async () => {
-    const server = await startServer(() => {
-      // Deliberately never respond so the client times out.
-    });
-    try {
-      await assert.rejects(
-        request(`${server.url}/account/secret-account?token=secret-token`, { timeoutMs: 50, retryDelays: [] }),
-        (error: unknown) => {
-          assert.ok(error instanceof Error);
-          assert.match(error.message, /^Request timed out after 50ms: GET http:\/\/127\.0\.0\.1:\d+$/);
-          assert.equal(error.message.includes('/account'), false);
-          assert.equal(error.message.includes('secret'), false);
-          return true;
+  it('timeout errors include only the method and origin and enforce a total deadline', async () => {
+    for (const partialBody of [false, true]) {
+      const server = await startServer((_request, response) => {
+        if (!partialBody) {
+          // Deliberately never respond so the client times out.
+          return;
         }
-      );
-    } finally {
-      await server.close();
-    }
-  });
 
-  it('enforces a total deadline when headers arrive but the body never finishes', async () => {
-    const server = await startServer((_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.write('{"partial":');
-      // Deliberately never end the response so the client times out while reading the body.
-    });
-    try {
-      await assert.rejects(
-        request(`${server.url}/account/secret-account?token=secret-token`, { timeoutMs: 50, retryDelays: [] }),
-        (error: unknown) => {
-          assert.ok(error instanceof Error);
-          assert.match(error.message, /^Request timed out after 50ms: GET http:\/\/127\.0\.0\.1:\d+$/);
-          assert.equal(error.message.includes('/account'), false);
-          assert.equal(error.message.includes('secret'), false);
-          return true;
-        }
-      );
-    } finally {
-      await server.close();
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.write('{"partial":');
+        // Deliberately never end the response so the client times out while reading the body.
+      });
+      try {
+        await assert.rejects(
+          request(`${server.url}/account/secret-account?token=secret-token`, { timeoutMs: 50, retryDelays: [] }),
+          (error: unknown) => {
+            assert.ok(error instanceof Error);
+            assert.match(error.message, /^Request timed out after 50ms: GET http:\/\/127\.0\.0\.1:\d+$/);
+            assert.equal(error.message.includes('/account'), false);
+            assert.equal(error.message.includes('secret'), false);
+            return true;
+          }
+        );
+      } finally {
+        await server.close();
+      }
     }
   });
 

@@ -26,10 +26,10 @@ const readCallbackParams = (url: URL): CallbackParams => {
  *
  * @param raw - Full callback URL, optionally wrapped in quotes.
  * @param expectedState - OAuth state generated for the current login attempt.
- * @param redirectUri - Optional redirect URI whose port must match when specified.
+ * @param redirectUri - Redirect URI whose port must match.
  * @returns The parsed code, state, and authorization error parameters.
  */
-export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri?: string): CallbackParams => {
+export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri: string): CallbackParams => {
   const trimmed = raw
     .trim()
     .replace(/^["']+|["']+$/g, '')
@@ -38,10 +38,8 @@ export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri
     throw new Error('No callback URL was provided');
   }
 
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
+  const url = URL.parse(trimmed);
+  if (!url) {
     throw new Error('The callback URL is not a valid URL');
   }
 
@@ -53,7 +51,7 @@ export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri
     throw new Error('The callback URL must point to a loopback address');
   }
 
-  const expectedPort = redirectUri ? new URL(redirectUri).port : '';
+  const expectedPort = new URL(redirectUri).port;
   const actualPort = url.port || (url.protocol === 'https:' ? '443' : '80');
   if (expectedPort && actualPort !== expectedPort) {
     throw new Error(`The callback URL must use port ${expectedPort}`);
@@ -174,8 +172,7 @@ export const readAltCallback = async (
     rejectFailure = reject;
     timer = setTimeout(() => reject(new Error('Timed out waiting for authorization')), timeoutMs);
   });
-  const onError = (error: Error): void => rejectFailure(error);
-  stdin.once('error', onError);
+  stdin.once('error', rejectFailure);
   const input = (async (): Promise<string> => {
     for await (const line of lines) {
       let callback: CallbackParams;
@@ -200,7 +197,7 @@ export const readAltCallback = async (
     return await Promise.race([input, failure]);
   } finally {
     clearTimeout(timer);
-    stdin.off('error', onError);
+    stdin.off('error', rejectFailure);
     lines.close();
   }
 };

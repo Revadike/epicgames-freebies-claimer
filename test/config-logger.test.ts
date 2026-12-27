@@ -39,8 +39,6 @@ describe('config storage', () => {
     await writeFile(
       join(temp.path, 'config.json'),
       JSON.stringify({
-        country: 'NL',
-        locale: 'nl-NL',
         delay: 30,
         webhookUrl: 'https://example.test/hook',
         webhookFormat: 'text',
@@ -48,51 +46,13 @@ describe('config storage', () => {
       }),
       'utf8'
     );
-    const warnings: string[] = [];
-    const config = await loadConfig({ warn: (message) => warnings.push(message) });
-    assert.equal(config.country, 'NL');
-    assert.equal(config.locale, 'nl-NL');
+    const config = await loadConfig();
     assert.equal(config.delay, 30);
     assert.equal(config.webhookUrl, 'https://example.test/hook');
     assert.equal(config.webhookFormat, 'text');
     assert.equal(config.notifyIfNoUnclaimedFreebies, true);
     assert.equal(config.loop, DEFAULT_CONFIG.loop);
     assert.equal(config.checkForUpdates, DEFAULT_CONFIG.checkForUpdates);
-    assert.deepEqual(warnings, []);
-  });
-
-  it('falls back to defaults with warnings for invalid config values', async () => {
-    await writeFile(
-      join(temp.path, 'config.json'),
-      JSON.stringify({
-        country: '',
-        locale: 42,
-        loop: 'yes',
-        delay: 0,
-        checkForUpdates: 'no',
-        webhookUrl: 123,
-        webhookFormat: 'xml',
-        notifyIfNoUnclaimedFreebies: 'true',
-        extra: 'ignored'
-      }),
-      'utf8'
-    );
-    const warnings: string[] = [];
-    const config = await loadConfig({ warn: (message) => warnings.push(message) });
-    assert.deepEqual(config, DEFAULT_CONFIG);
-    assert.equal(warnings.length, 8);
-    for (const field of ['country', 'locale', 'loop', 'delay', 'checkForUpdates', 'webhookUrl', 'webhookFormat', 'notifyIfNoUnclaimedFreebies']) {
-      assert.ok(warnings.some((warning) => warning.includes(`"${field}"`)), `expected warning for ${field}`);
-    }
-    assert.equal(warnings.join('\n').includes('extra'), false);
-  });
-
-  it('falls back to defaults with a warning when config.json is not an object', async () => {
-    await writeFile(join(temp.path, 'config.json'), '[]', 'utf8');
-    const warnings: string[] = [];
-    assert.deepEqual(await loadConfig({ warn: (message) => warnings.push(message) }), DEFAULT_CONFIG);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? '', /must contain a JSON object/);
   });
 
   it('keeps data/config.example.json in sync with DEFAULT_CONFIG keys and values', async () => {

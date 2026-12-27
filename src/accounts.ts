@@ -1,8 +1,9 @@
 import { ensureFresh, isAuthExpired, login, refresh } from './epic/auth.ts';
+import { DEFAULT_COUNTRY, DEFAULT_LOCALE } from './epic/constants.ts';
 import { errorMessage } from './errors.ts';
 import type { Logger } from './logger.ts';
 import { applySession, saveAccounts } from './storage.ts';
-import type { Accounts, AccountSession, Config, LoginOptions } from './types.ts';
+import type { Accounts, AccountSession, LoginOptions } from './types.ts';
 
 /** Message shown when no stored accounts exist. */
 export const NO_ACCOUNTS_MESSAGE = 'No accounts configured; run --login to add one';
@@ -15,8 +16,7 @@ export interface SessionHandle {
   readonly label: string;
   readonly country: string;
   readonly locale: string;
-  ensureFresh: () => Promise<boolean>;
-  refresh: () => Promise<boolean>;
+  ensureFresh: () => Promise<void>;
   withTokenRetry: <T>(action: (token: string) => Promise<T>) => Promise<T>;
 }
 
@@ -26,25 +26,19 @@ export interface SessionHandle {
  * @param accounts - Mutable account map with stored sessions.
  * @param accountId - Epic account id owning the session.
  * @param initial - Starting stored session.
- * @param config - Optional fallback store region when the session omits country or locale.
  * @returns A handle exposing the label, effective region, freshness, rotation, and token retry.
  */
-export const createSessionHandle = (
-  accounts: Accounts,
-  accountId: string,
-  initial: AccountSession,
-  config: Pick<Config, 'country' | 'locale'> = { country: '', locale: '' }
-): SessionHandle => {
+export const createSessionHandle = (accounts: Accounts, accountId: string, initial: AccountSession): SessionHandle => {
   let current = initial;
-  const persist = async (next: AccountSession): Promise<boolean> => {
-    const changed = await applySession(accounts, accountId, next);
+  const persist = async (next: AccountSession): Promise<void> => {
+    await applySession(accounts, accountId, next);
     current = next;
-    return changed;
   };
-  const refreshSession = async (): Promise<boolean> => persist(await refresh(current));
-  const ensureFreshSession = async (): Promise<boolean> => {
+  const ensureFreshSession = async (): Promise<void> => {
     const next = await ensureFresh(current);
-    return next === current ? false : persist(next);
+    if (next !== current) {
+      await persist(next);
+    }
   };
   const withTokenRetry = async <T>(action: (token: string) => Promise<T>): Promise<T> => {
     try {
@@ -54,17 +48,16 @@ export const createSessionHandle = (
         throw error;
       }
 
-      await refreshSession();
+      await persist(await refresh(current));
       return action(current.accessToken);
     }
   };
 
   return {
     label: accountLabel(accountId, initial),
-    country: initial.country || config.country,
-    locale: initial.locale || config.locale,
+    country: initial.country || DEFAULT_COUNTRY,
+    locale: initial.locale || DEFAULT_LOCALE,
     ensureFresh: ensureFreshSession,
-    refresh: refreshSession,
     withTokenRetry
   };
 };
@@ -175,76 +168,31 @@ export const loginAndSave = async (accounts: Accounts, options: LoginOptions = {
  * @param label - Masked account label.
  * @returns The log line advising a re-login.
  */
-export const loginExpiredMessage = (label: string): string => `Failed to login as ${label} (login expired; run --login)`;
+const loginExpiredMessage = (label: string): string => `Failed to login as ${label} (login expired; run --login)`;
 
 /**
- * Refresh one account session and persist rotated tokens immediately.
+ * Classify an account failure and log the matching warning or error line.
  *
- * @param accounts - Mutable account map.
- * @param accountId - Epic account id to refresh.
- * @param logger - Logger for refresh messages.
- * @param force - Force a refresh-token rotation even when the access token is fresh.
- * @returns The latest session for the account.
+ * @param error - Error thrown while processing the account.
+ * @param label - Masked account label.
+ * @param logger - Logger for the warning or failure line.
+ * @param action - Operation name used in the failure line, for example `process`.
+ * @returns The error message and whether the login expired.
  */
-export const refreshAccount = async (
-  accounts: Accounts,
-  accountId: string,
+export const reportAccountError = (
+  error: unknown,
+  label: string,
   logger: Logger,
-  force = false
-): Promise<AccountSession> => {
-  const current = accounts[accountId];
-  if (!current) {
-    throw new Error(`Unknown account: ${maskAccountId(accountId)}`);
+  action: string
+): { authExpired: boolean; message: string } => {
+  const message = errorMessage(error);
+  if (isAuthExpired(error)) {
+    logger.warn(loginExpiredMessage(label));
+    return { authExpired: true, message };
   }
 
-  const handle = createSessionHandle(accounts, accountId, current);
-  const changed = force ? await handle.refresh() : await handle.ensureFresh();
-  if (changed) {
-    logger.info(`Refreshed session for ${handle.label}`);
-  }
-
-  return accounts[accountId] ?? current;
-};
-
-/**
- * Refresh selected accounts and classify expired logins and failures.
- *
- * @param accounts - Mutable account map.
- * @param selector - Optional account id, email, or display name.
- * @param logger - Logger for per-account outcomes.
- * @returns Labels of refreshed, auth-expired, and failed accounts.
- */
-export const refreshAccounts = async (
-  accounts: Accounts,
-  selector: string | undefined,
-  logger: Logger
-): Promise<{ refreshed: string[]; authExpired: string[]; failed: string[] }> => {
-  const entries = selectAccounts(accounts, selector);
-  if (entries.length === 0) {
-    logger.info(NO_ACCOUNTS_MESSAGE);
-    return { refreshed: [], authExpired: [], failed: [] };
-  }
-
-  const refreshed: string[] = [];
-  const authExpired: string[] = [];
-  const failed: string[] = [];
-  for (const [accountId, session] of entries) {
-    const label = accountLabel(accountId, session);
-    try {
-      await refreshAccount(accounts, accountId, logger, true);
-      refreshed.push(label);
-    } catch (error) {
-      if (isAuthExpired(error)) {
-        authExpired.push(label);
-        logger.warn(loginExpiredMessage(label));
-      } else {
-        failed.push(label);
-        logger.error(`Failed to refresh ${label} (${errorMessage(error)})`);
-      }
-    }
-  }
-
-  return { refreshed, authExpired, failed };
+  logger.error(`Failed to ${action} ${label} (${message})`);
+  return { authExpired: false, message };
 };
 
 /**

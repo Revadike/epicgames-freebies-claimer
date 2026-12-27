@@ -11,9 +11,13 @@ export default defineConfig([
     'data/',
     'logs/'
   ]),
-  js.configs.recommended,
-  tseslint.configs.recommended,
   {
+    name: 'project/recommended',
+    files: ['**/*.{js,cjs,mjs,ts,cts,mts}'],
+    extends: [js.configs.recommended, tseslint.configs.recommended]
+  },
+  {
+    name: 'project/stylistic',
     plugins: { '@stylistic': stylistic },
     rules: {
       'array-callback-return': 'error',
@@ -28,9 +32,6 @@ export default defineConfig([
       'require-await': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
 
-      '@stylistic/array-bracket-newline': ['error', 'consistent'],
-      '@stylistic/array-bracket-spacing': ['error', 'never'],
-      '@stylistic/array-element-newline': ['error', 'consistent'],
       '@stylistic/arrow-spacing': ['error', { before: true, after: true }],
       '@stylistic/block-spacing': ['error', 'always'],
       '@stylistic/brace-style': ['error', '1tbs', { allowSingleLine: false }],
@@ -39,14 +40,13 @@ export default defineConfig([
       '@stylistic/indent': ['error', 2, { SwitchCase: 1 }],
       '@stylistic/key-spacing': ['error', { beforeColon: false, afterColon: true }],
       '@stylistic/keyword-spacing': 'error',
+      '@stylistic/list-style': 'error',
       '@stylistic/multiline-ternary': 'off',
       '@stylistic/newline-per-chained-call': ['error', { ignoreChainWithDepth: 2 }],
       '@stylistic/no-multi-spaces': 'error',
       '@stylistic/no-multiple-empty-lines': ['error', { max: 1, maxBOF: 0, maxEOF: 1 }],
       '@stylistic/no-trailing-spaces': 'error',
       '@stylistic/no-whitespace-before-property': 'error',
-      '@stylistic/object-curly-newline': ['error', { consistent: true }],
-      '@stylistic/object-curly-spacing': ['error', 'always'],
       '@stylistic/padded-blocks': ['error', 'never'],
       '@stylistic/padding-line-between-statements': [
         'error',

@@ -4,23 +4,23 @@
       "searchStore": {
         "elements": [
           {
-            "id": "holiday-wrapper-revealed",
-            "namespace": "placeholder-ns",
-            "title": "Mystery Game",
+            "id": "c44e9c5a41fd409baca8acb28887ecd8",
+            "namespace": "d5241c76f178492ea1540fce45616757",
+            "title": "Monument Valley 3",
             "offerType": "OTHERS",
             "isCodeRedemptionOnly": true,
-            "productSlug": "winter-reveal-game/home",
-            "urlSlug": "winter-reveal-game",
+            "effectiveDate": "2060-12-08T16:00:00.000Z",
+            "productSlug": "monument-valley-3-e8f642",
+            "urlSlug": "holidaysale-mysterygame12-2026",
             "seller": { "id": "o-ufmrk5furrrxgsp5tdngefzt5rxdcn", "name": "Epic Dev Test Account" },
-            "items": [{ "id": "placeholder-item", "namespace": "placeholder-ns" }],
             "price": { "totalPrice": { "originalPrice": 0, "discountPrice": 0, "currencyCode": "USD" } },
             "promotions": {
               "promotionalOffers": [
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-17T00:00:00.000Z",
-                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "startDate": "2026-12-27T16:00:00.000Z",
+                      "endDate": "2026-12-28T16:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -29,21 +29,24 @@
             }
           },
           {
-            "id": "holiday-wrapper-unrevealed",
-            "namespace": "placeholder-ns",
-            "title": "Mystery Game Unrevealed",
+            "id": "a531d855e14041518358f2d1f743adde",
+            "namespace": "d5241c76f178492ea1540fce45616757",
+            "title": "Mystery Game 13 - Holiday Sale 2026",
             "offerType": "OTHERS",
             "isCodeRedemptionOnly": true,
+            "effectiveDate": "2060-12-08T16:00:00.000Z",
             "productSlug": "[]",
+            "urlSlug": "holidaysale-mysterygame13-2026",
             "seller": { "id": "o-ufmrk5furrrxgsp5tdngefzt5rxdcn", "name": "Epic Dev Test Account" },
             "price": { "totalPrice": { "originalPrice": 0, "discountPrice": 0, "currencyCode": "USD" } },
             "promotions": {
-              "promotionalOffers": [
+              "promotionalOffers": [],
+              "upcomingPromotionalOffers": [
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-17T00:00:00.000Z",
-                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "startDate": "2026-12-28T16:00:00.000Z",
+                      "endDate": "2026-12-29T16:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -59,20 +62,14 @@
             "isCodeRedemptionOnly": false,
             "productSlug": "weekly-freebie/home",
             "urlSlug": "home/weekly-freebie",
-            "seller": { "id": "o-weekly-studio", "name": "Weekly Studio" },
-            "items": [
-              { "id": "cat-weekly", "namespace": "weekly-ns" },
-              { "id": "cat-weekly", "namespace": "weekly-ns" },
-              { "id": "cat-other", "namespace": "other-ns" }
-            ],
             "price": { "totalPrice": { "originalPrice": 1999, "discountPrice": 0, "currencyCode": "USD" } },
             "promotions": {
               "promotionalOffers": [
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-17T00:00:00.000Z",
-                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "startDate": "2026-12-27T00:00:00.000Z",
+                      "endDate": "2027-01-03T00:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -92,15 +89,14 @@
                 { "pageSlug": "p/multi-group-slug/home", "pageType": "productHome" }
               ]
             },
-            "seller": { "id": "o-multi-studio", "name": "Multi Studio" },
             "price": { "totalPrice": { "originalPrice": 999, "discountPrice": 0, "currencyCode": "USD" } },
             "promotions": {
               "promotionalOffers": [
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-10T00:00:00.000Z",
-                      "endDate": "2026-12-17T00:00:00.000Z",
+                      "startDate": "2026-12-20T00:00:00.000Z",
+                      "endDate": "2026-12-26T00:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -108,8 +104,8 @@
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-16T00:00:00.000Z",
-                      "endDate": "2026-12-23T00:00:00.000Z",
+                      "startDate": "2026-12-27T00:00:00.000Z",
+                      "endDate": "2027-01-03T00:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -124,7 +120,6 @@
             "offerType": "BASE_GAME",
             "isCodeRedemptionOnly": false,
             "offerMappings": [{ "pageSlug": "next-week-freebie", "pageType": "productHome" }],
-            "seller": { "id": "o-next-studio", "name": "Next Studio" },
             "price": { "totalPrice": { "originalPrice": 2999, "discountPrice": 2999, "currencyCode": "USD" } },
             "promotions": {
               "promotionalOffers": [],
@@ -132,8 +127,8 @@
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-24T00:00:00.000Z",
-                      "endDate": "2026-12-31T00:00:00.000Z",
+                      "startDate": "2026-12-28T16:00:00.000Z",
+                      "endDate": "2027-01-04T16:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]
@@ -153,8 +148,8 @@
                 {
                   "promotionalOffers": [
                     {
-                      "startDate": "2026-12-17T00:00:00.000Z",
-                      "endDate": "2026-12-24T00:00:00.000Z",
+                      "startDate": "2026-12-27T00:00:00.000Z",
+                      "endDate": "2027-01-03T00:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 50 }
                     }
                   ]
@@ -175,7 +170,7 @@
                   "promotionalOffers": [
                     {
                       "startDate": "not-a-date",
-                      "endDate": "2026-12-30T00:00:00.000Z",
+                      "endDate": "2027-01-03T00:00:00.000Z",
                       "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": 0 }
                     }
                   ]

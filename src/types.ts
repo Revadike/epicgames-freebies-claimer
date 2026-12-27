@@ -2,8 +2,6 @@ import type { IncomingHttpHeaders } from 'node:http';
 
 // User configuration loaded from `data/config.json`.
 export interface Config {
-  country: string;
-  locale: string;
   loop: boolean;
   delay: number;
   checkForUpdates: boolean;
@@ -21,7 +19,6 @@ export interface AccountSession {
   accessToken: string;
   refreshToken: string;
   expiresAt: string;
-  refreshExpiresAt: string;
   dpopPrivateKey: string;
 }
 
@@ -63,7 +60,6 @@ export interface RequestOptions {
 }
 
 export interface AccountProfile {
-  id: string;
   displayName: string;
   email: string;
   country: string;
@@ -79,10 +75,6 @@ export interface TokenResponse {
   display_name?: string;
   expires_at?: string;
   expires_in?: number | string;
-  refresh_expires_at?: string;
-  refresh_expires_in?: number | string;
-  refresh_expires?: number | string;
-  token_type?: string;
   error?: string;
   errorCode?: string;
   errorMessage?: string;
@@ -143,8 +135,6 @@ export interface DiscoverOptions {
   country: string;
   // Store locale.
   locale: string;
-  // Current time override used for promotion windows.
-  now?: Date;
   // Optional shutdown signal forwarded to HTTP requests.
   signal?: AbortSignal | undefined;
 }
@@ -185,12 +175,9 @@ export interface EpicClient {
 export interface QuickPurchaseResponse {
   quickPurchaseStatus?: string;
   reasonCode?: string;
-  message?: string;
   orderId?: string;
-  status?: string;
   purchaseResponse?: {
     orderId?: string;
-    status?: string;
   };
 }
 
@@ -305,7 +292,7 @@ export interface OfferPriceData {
   };
 }
 
-export interface CatalogOffer {
+interface CatalogOffer {
   id?: string;
   items?: StoreItem[];
 }

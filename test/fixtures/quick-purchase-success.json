@@ -1,7 +1,0 @@
-{
-  "quickPurchaseStatus": "SUCCESS",
-  "purchaseResponse": {
-    "orderId": "synthetic-order-id",
-    "status": "CONFIRMED"
-  }
-}

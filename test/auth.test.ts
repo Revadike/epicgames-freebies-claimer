@@ -9,18 +9,13 @@ import { parseCallbackUrl, readAltCallback, startLoopback } from '../src/epic/ca
 import { makeSession } from './helpers.ts';
 
 describe('isAuthExpired', () => {
-  it('treats AuthExpiredError and HTTP 401 as expired', () => {
+  it('classifies expired auth errors and ignores other failures', () => {
     assert.equal(isAuthExpired(new AuthExpiredError()), true);
     assert.equal(isAuthExpired(new HttpError('unauthorized', 401)), true);
-  });
-
-  it('does not treat HTTP 403, plain errors, or non-errors as expired', () => {
     assert.equal(isAuthExpired(new HttpError('forbidden', 403)), false);
     assert.equal(isAuthExpired(new Error('token_revoked')), false);
     assert.equal(isAuthExpired('invalid_grant'), false);
-  });
 
-  it('matches auth error markers in the code or message case-insensitively', () => {
     const markers = ['invalid_grant', 'invalid_refresh_token', 'invalid_token', 'token_not_found', 'token_revoked', 'access_denied'];
     for (const marker of markers) {
       assert.equal(isAuthExpired(new HttpError(`failed: ${marker}`, 400)), true);
@@ -72,17 +67,13 @@ describe('createDpopProof', () => {
       Buffer.from(signaturePart, 'base64url')
     );
     assert.equal(valid, true);
-  });
 
-  it('accepts PEM keys, omits an absent nonce, and generates unique jti values', () => {
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    const first = createDpopProof(pem, 'get', 'https://example.test/path?q=1');
-    const second = createDpopProof(pem, 'get', 'https://example.test/path?q=1');
+    const first = createDpopProof(privateKey, 'get', 'https://example.test/path?q=1');
+    const second = createDpopProof(privateKey, 'get', 'https://example.test/path?q=1');
     const payloads = [first, second].map((proof) => {
-      const payloadPart = proof.split('.')[1];
-      assert.ok(payloadPart);
-      return JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as { jti: string; nonce?: string; htu: string };
+      const proofPayload = proof.split('.')[1];
+      assert.ok(proofPayload);
+      return JSON.parse(Buffer.from(proofPayload, 'base64url').toString('utf8')) as { jti: string; nonce?: string; htu: string };
     });
     assert.equal(payloads[0]?.nonce, undefined);
     assert.equal(payloads[0]?.htu, 'https://example.test/path');
@@ -97,67 +88,55 @@ describe('createDpopProof', () => {
 
 describe('parseCallbackUrl', () => {
   const state = 'expected-state';
-  const validUrl = `http://127.0.0.1:34112${REDIRECT_PATH}?code=test-code&state=${state}`;
+  const redirectUri = `http://127.0.0.1:34112${REDIRECT_PATH}`;
+  const validUrl = `${redirectUri}?code=test-code&state=${state}`;
+  const parse = (raw: string, expectedState = state, expectedRedirect = redirectUri) =>
+    parseCallbackUrl(raw, expectedState, expectedRedirect);
 
-  it('parses valid callback URLs with surrounding quotes and loopback aliases', () => {
-    assert.deepEqual(parseCallbackUrl(`"${validUrl}"`, state), { code: 'test-code', state, error: '' });
-    assert.deepEqual(parseCallbackUrl(` 'http://localhost:34112${REDIRECT_PATH}?code=test-code&state=${state}' `, state), {
+  it('parses valid callbacks and authorization errors', () => {
+    assert.deepEqual(parse(`"${validUrl}"`), { code: 'test-code', state, error: '' });
+    assert.deepEqual(parse(` 'http://localhost:34112${REDIRECT_PATH}?code=test-code&state=${state}' `), {
       code: 'test-code',
       state,
       error: ''
     });
-    assert.deepEqual(parseCallbackUrl(validUrl, state, `http://127.0.0.1:34112${REDIRECT_PATH}`), {
-      code: 'test-code',
-      state,
-      error: ''
-    });
-  });
-
-  it('returns authorization errors with descriptions', () => {
+    assert.deepEqual(parse(validUrl), { code: 'test-code', state, error: '' });
     assert.deepEqual(
-      parseCallbackUrl(`http://127.0.0.1${REDIRECT_PATH}?error=access_denied&error_description=User%20denied`, state),
+      parse(`http://127.0.0.1:34112${REDIRECT_PATH}?error=access_denied&error_description=User%20denied`),
       { code: '', state: '', error: 'access_denied: User denied' }
     );
-    assert.deepEqual(parseCallbackUrl(`http://127.0.0.1${REDIRECT_PATH}?error=access_denied`, state), {
+    assert.deepEqual(parse(`http://127.0.0.1:34112${REDIRECT_PATH}?error=access_denied`), {
       code: '',
       state: '',
       error: 'access_denied'
     });
   });
 
-  it('rejects empty, malformed, and non-http URLs', () => {
-    assert.throws(() => parseCallbackUrl('   ', state), /No callback URL/);
-    assert.throws(() => parseCallbackUrl('not a url', state), /not a valid URL/);
-    assert.throws(() => parseCallbackUrl(`ftp://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`, state), /must start with http/);
-  });
-
-  it('rejects non-loopback hosts, wrong paths, and mismatched ports', () => {
-    assert.throws(() => parseCallbackUrl(`http://example.com${REDIRECT_PATH}?code=x&state=${state}`, state), /loopback/);
-    assert.throws(() => parseCallbackUrl(`http://127.0.0.1:34112/wrong?code=x&state=${state}`, state), /path must be \/launcher\/authorized/);
-    assert.throws(
-      () => parseCallbackUrl(`http://127.0.0.1:4000${REDIRECT_PATH}?code=x&state=${state}`, state, `http://127.0.0.1:34112${REDIRECT_PATH}`),
-      /must use port 34112/
-    );
-  });
-
-  it('rejects a callback URL that omits the port expected by the redirect URI', () => {
-    assert.throws(
-      () => parseCallbackUrl(`http://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`, state, `http://127.0.0.1:34112${REDIRECT_PATH}`),
-      /must use port 34112/
-    );
+  it('rejects malformed, non-loopback, wrong-path, and wrong-port URLs', () => {
+    assert.throws(() => parse('   '), /No callback URL/);
+    assert.throws(() => parse('not a url'), /not a valid URL/);
+    assert.throws(() => parse(`ftp://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`), /must start with http/);
+    assert.throws(() => parse(`http://example.com${REDIRECT_PATH}?code=x&state=${state}`), /loopback/);
+    assert.throws(() => parse(`http://127.0.0.1:34112/wrong?code=x&state=${state}`), /path must be \/launcher\/authorized/);
+    assert.throws(() => parse(`http://127.0.0.1:4000${REDIRECT_PATH}?code=x&state=${state}`), /must use port 34112/);
+    assert.throws(() => parse(`http://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`), /must use port 34112/);
   });
 
   it('rejects missing or mismatched state and missing code', () => {
-    assert.throws(() => parseCallbackUrl(`http://127.0.0.1:34112${REDIRECT_PATH}?code=x`, state), /missing the state/);
-    assert.throws(() => parseCallbackUrl(`http://127.0.0.1:34112${REDIRECT_PATH}?code=x&state=other`, state), /state does not match/);
-    assert.throws(() => parseCallbackUrl(`http://127.0.0.1:34112${REDIRECT_PATH}?state=${state}`, state), /missing the code/);
+    assert.throws(() => parse(`http://127.0.0.1:34112${REDIRECT_PATH}?code=x`), /missing the state/);
+    assert.throws(() => parse(`http://127.0.0.1:34112${REDIRECT_PATH}?code=x&state=other`), /state does not match/);
+    assert.throws(() => parse(`http://127.0.0.1:34112${REDIRECT_PATH}?state=${state}`), /missing the code/);
   });
 });
 
 describe('startLoopback', () => {
-  it('receives a valid callback and resolves the authorization code', async () => {
+  it('receives a valid callback and ignores other paths', async () => {
     const listener = await startLoopback('expected', 5000);
     try {
+      const origin = new URL(listener.redirectUri).origin;
+      const notFound = await fetch(`${origin}/other`);
+      assert.equal(notFound.status, 404);
+      assert.equal(await notFound.text(), 'Not found');
       const response = await fetch(`${listener.redirectUri}?code=test-code&state=expected`);
       assert.equal(response.status, 200);
       assert.match(await response.text(), /Authorization complete/);
@@ -200,21 +179,6 @@ describe('startLoopback', () => {
     }
   });
 
-  it('returns 404 for other paths and keeps listening until a valid callback arrives', async () => {
-    const listener = await startLoopback('expected', 5000);
-    try {
-      const origin = new URL(listener.redirectUri).origin;
-      const notFound = await fetch(`${origin}/other`);
-      assert.equal(notFound.status, 404);
-      assert.equal(await notFound.text(), 'Not found');
-      const valid = await fetch(`${listener.redirectUri}?code=ok&state=expected`);
-      assert.equal(valid.status, 200);
-      assert.equal(await listener.wait, 'ok');
-    } finally {
-      listener.close();
-    }
-  });
-
   it('times out when no callback arrives', async () => {
     const listener = await startLoopback('expected', 25);
     try {
@@ -228,7 +192,7 @@ describe('startLoopback', () => {
 describe('readAltCallback', () => {
   const redirectUri = `http://127.0.0.1:34112${REDIRECT_PATH}`;
 
-  it('resolves a pasted callback URL and prints confirmation', async () => {
+  it('resolves pasted callbacks and re-prompts after invalid input', async () => {
     const stdin = new PassThrough();
     const output: string[] = [];
     const promise = readAltCallback(stdin, redirectUri, 'state', (message) => output.push(message), 1000);
@@ -236,18 +200,16 @@ describe('readAltCallback', () => {
     stdin.end();
     assert.equal(await promise, 'alt-code');
     assert.deepEqual(output, ['Authorization callback received.']);
-  });
 
-  it('re-prompts on an invalid line and then accepts a valid URL', async () => {
-    const stdin = new PassThrough();
-    const output: string[] = [];
-    const promise = readAltCallback(stdin, redirectUri, 'state', (message) => output.push(message), 1000);
-    stdin.write('not-a-url\n');
-    stdin.write(`${redirectUri}?code=alt-code&state=state\n`);
-    stdin.end();
-    assert.equal(await promise, 'alt-code');
-    assert.match(output[0] ?? '', /not a valid URL.*Paste the full callback URL/);
-    assert.equal(output[1], 'Authorization callback received.');
+    const retryStdin = new PassThrough();
+    const retryOutput: string[] = [];
+    const retried = readAltCallback(retryStdin, redirectUri, 'state', (message) => retryOutput.push(message), 1000);
+    retryStdin.write('not-a-url\n');
+    retryStdin.write(`${redirectUri}?code=alt-code&state=state\n`);
+    retryStdin.end();
+    assert.equal(await retried, 'alt-code');
+    assert.match(retryOutput[0] ?? '', /not a valid URL.*Paste the full callback URL/);
+    assert.equal(retryOutput[1], 'Authorization callback received.');
   });
 
   it('rejects authorization errors, closed input, and timeouts', async () => {
@@ -270,21 +232,18 @@ describe('readAltCallback', () => {
 });
 
 describe('refresh and ensureFresh', () => {
-  it('rejects an empty refresh token as expired without a network call', async () => {
+  it('rejects empty refresh tokens and invalid DPoP keys without network calls', async () => {
     await assert.rejects(
       refresh(makeSession({ refreshToken: '' })),
       (error: unknown) => error instanceof AuthExpiredError && /Refresh token is empty/.test(error.message)
     );
-  });
-
-  it('rejects an invalid DPoP private key before calling the token endpoint', async () => {
     await assert.rejects(
       refresh(makeSession({ dpopPrivateKey: 'invalid-key' })),
       (error: unknown) => !(error instanceof AuthExpiredError)
     );
   });
 
-  it('returns a fresh session unchanged and refreshes an expiring one', async () => {
+  it('returns a fresh session unchanged and rejects an expiring one without a refresh token', async () => {
     const fresh = makeSession({ expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
     assert.equal(await ensureFresh(fresh), fresh);
 

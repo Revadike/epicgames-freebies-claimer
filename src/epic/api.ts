@@ -1,6 +1,6 @@
 import { errorMessage, httpError } from '../errors.ts';
 import { DEFAULT_RETRY_DELAYS, request, requestJson } from '../http.ts';
-import type { CatalogOffer, CatalogOffersResponse, DiscoverOptions, Discovery, Entitlement, FreeGame, GraphQlResponse, OfferPrice, OfferPriceData, QuickPurchaseResponse, QuickPurchaseResult, SalesData, StoreOffer, StoreResponse } from '../types.ts';
+import type { CatalogOffersResponse, DiscoverOptions, Discovery, Entitlement, EpicClient, FreeGame, GraphQlResponse, OfferPrice, OfferPriceData, QuickPurchaseResponse, QuickPurchaseResult, SalesData, StoreOffer, StoreResponse } from '../types.ts';
 import { API_UA, CATALOG_BASE, ENTITLEMENT_BASE, ENTITLEMENT_PAGE_SIZE, FREE_GAMES_URL, MAX_SALES_PAGES, PURCHASE_BASE, PURCHASE_TIMEOUT_MS, SALES_PAGE_SIZE, STORE_GRAPHQL_URL, STORE_UA } from './constants.ts';
 import { mergeGames, parseFeed, parseSales } from './promotions.ts';
 import { CATALOG_OFFER_QUERY, SEARCH_STORE_QUERY } from './queries.ts';
@@ -33,21 +33,6 @@ const graphql = async <T>(operationName: string, query: string, variables: Recor
   return response.data;
 };
 
-// Fetch one page of 100%-off offers from the store GraphQL API.
-const salesQuery = async (country: string, locale: string, start: number, signal?: AbortSignal): Promise<SalesData> => {
-  const data = await graphql<SalesData>('searchStoreQuery', SEARCH_STORE_QUERY, { start, country, locale, allowCountries: country }, signal);
-  if (!Array.isArray(data.Catalog?.searchStore?.elements)) {
-    throw new Error('Unexpected store response: missing Catalog.searchStore.elements array');
-  }
-
-  return data;
-};
-
-// Fetch the current store price for a catalog offer.
-const offerPriceQuery = async (namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPriceData> => {
-  return graphql<OfferPriceData>('catalogOfferQuery', CATALOG_OFFER_QUERY, { namespace, id: offerId, country }, signal);
-};
-
 const fetchFeed = async (country: string, locale: string, now: Date, signal?: AbortSignal): Promise<{ active: FreeGame[]; upcoming: FreeGame[] }> => {
   const url = new URL(FREE_GAMES_URL);
   url.searchParams.set('locale', locale);
@@ -64,9 +49,13 @@ const fetchFeed = async (country: string, locale: string, now: Date, signal?: Ab
 const fetchSales = async (country: string, locale: string, now: Date, signal?: AbortSignal): Promise<FreeGame[]> => {
   const elements: StoreOffer[] = [];
   for (let page = 0; page < MAX_SALES_PAGES; page += 1) {
-    const data = await salesQuery(country, locale, page * SALES_PAGE_SIZE, signal);
+    const data = await graphql<SalesData>('searchStoreQuery', SEARCH_STORE_QUERY, { start: page * SALES_PAGE_SIZE, country, locale, allowCountries: country }, signal);
     const searchStore = data.Catalog?.searchStore;
-    const pageElements = searchStore?.elements ?? [];
+    const pageElements = searchStore?.elements;
+    if (!Array.isArray(pageElements)) {
+      throw new Error('Unexpected store response: missing Catalog.searchStore.elements array');
+    }
+
     elements.push(...pageElements);
     const total = searchStore?.paging?.total ?? 0;
     if (pageElements.length < SALES_PAGE_SIZE || (total > 0 && elements.length >= total)) {
@@ -81,12 +70,12 @@ const fetchSales = async (country: string, locale: string, now: Date, signal?: A
  * Fetch the static free games feed and GraphQL store sales list, then merge the results.
  * Fails only when both sources fail; partial failures are reported in {@link Discovery.errors}.
  *
- * @param options Store country, locale, optional clock override, and shutdown signal.
+ * @param options Store country, locale, and shutdown signal.
  * @returns Active and upcoming free games plus any source errors.
  */
-export const discoverFreeGames = async (options: DiscoverOptions): Promise<Discovery> => {
+const discoverFreeGames = async (options: DiscoverOptions): Promise<Discovery> => {
   const { country, locale, signal } = options;
-  const now = options.now ?? new Date();
+  const now = new Date();
   const [feedResult, salesResult] = await Promise.allSettled([
     fetchFeed(country, locale, now, signal),
     fetchSales(country, locale, now, signal)
@@ -120,7 +109,7 @@ export const discoverFreeGames = async (options: DiscoverOptions): Promise<Disco
  * @param signal Optional shutdown signal.
  * @returns Unique catalog item ids in the offer namespace.
  */
-export const fetchCatalogItems = async (
+const fetchCatalogItems = async (
   accessToken: string,
   namespace: string,
   offerId: string,
@@ -134,28 +123,24 @@ export const fetchCatalogItems = async (
     signal
   });
   const wantedId = offerId.toLowerCase();
-  let offer: CatalogOffer | undefined;
-  for (const [key, value] of Object.entries(offers)) {
-    if (key.toLowerCase() === wantedId || value.id?.toLowerCase() === wantedId) {
-      offer = value;
-      break;
-    }
-  }
-
+  const offer = Object.entries(offers).find(([key, value]) => key.toLowerCase() === wantedId || value.id?.toLowerCase() === wantedId)?.[1];
   if (!offer) {
     throw new Error(`Catalog lookup returned no offer ${offerId}`);
   }
 
-  const ids = (offer.items ?? [])
-    .filter((item) => !item?.namespace || item.namespace.toLowerCase() === namespace.toLowerCase())
-    .map((item) => item?.id)
-    .filter((id): id is string => Boolean(id));
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) {
+  const namespaceKey = namespace.toLowerCase();
+  const unique = new Set<string>();
+  for (const item of offer.items ?? []) {
+    if (item?.id && (!item.namespace || item.namespace.toLowerCase() === namespaceKey)) {
+      unique.add(item.id);
+    }
+  }
+
+  if (unique.size === 0) {
     throw new Error(`Catalog offer ${offerId} has no catalog items`);
   }
 
-  return unique;
+  return [...unique];
 };
 
 /**
@@ -167,22 +152,24 @@ export const fetchCatalogItems = async (
  * @param signal Optional shutdown signal.
  * @returns Store price details for the offer.
  */
-export const verifyOfferPrice = async (namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPrice> => {
-  const data = await offerPriceQuery(namespace, offerId, country, signal);
+const verifyOfferPrice = async (namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPrice> => {
+  const data = await graphql<OfferPriceData>('catalogOfferQuery', CATALOG_OFFER_QUERY, { namespace, id: offerId, country }, signal);
   const offer = data.Catalog?.catalogOffer;
   const totalPrice = offer?.price?.totalPrice;
   if (!offer || !totalPrice) {
     throw new Error(`Offer price query returned no price for ${namespace}/${offerId}`);
   }
 
+  const { id = '', title = '', offerType = '', isCodeRedemptionOnly = false } = offer;
+  const { originalPrice = 0, discountPrice = 0, currencyCode = '' } = totalPrice;
   return {
-    id: offer.id ?? '',
-    title: offer.title ?? '',
-    offerType: offer.offerType ?? '',
-    isCodeRedemptionOnly: offer.isCodeRedemptionOnly === true,
-    originalPrice: totalPrice.originalPrice ?? 0,
-    discountPrice: totalPrice.discountPrice ?? 0,
-    currencyCode: totalPrice.currencyCode ?? ''
+    id,
+    title,
+    offerType,
+    isCodeRedemptionOnly,
+    originalPrice,
+    discountPrice,
+    currencyCode
   };
 };
 
@@ -194,7 +181,7 @@ export const verifyOfferPrice = async (namespace: string, offerId: string, count
  * @param signal Optional shutdown signal.
  * @returns Every entitlement returned by the entitlement service.
  */
-export const fetchEntitlements = async (accessToken: string, accountId: string, signal?: AbortSignal): Promise<Entitlement[]> => {
+const fetchEntitlements = async (accessToken: string, accountId: string, signal?: AbortSignal): Promise<Entitlement[]> => {
   const entitlements: Entitlement[] = [];
   for (let start = 0; ; start += ENTITLEMENT_PAGE_SIZE) {
     const url = `${ENTITLEMENT_BASE}/entitlement/api/account/${encodeURIComponent(accountId)}/entitlements?start=${start}&count=${ENTITLEMENT_PAGE_SIZE}`;
@@ -231,12 +218,8 @@ export const findOwned = (entitlements: Entitlement[], game: FreeGame): Entitlem
 };
 
 const parseBody = (text: string): QuickPurchaseResponse => {
-  if (!text.trim()) {
-    return {};
-  }
-
   try {
-    return JSON.parse(text) as QuickPurchaseResponse;
+    return text.trim() ? JSON.parse(text) as QuickPurchaseResponse : {};
   } catch {
     return {};
   }
@@ -252,7 +235,7 @@ const parseBody = (text: string): QuickPurchaseResponse => {
  * @param signal Optional shutdown signal.
  * @returns Purchase status and any order details returned by the service.
  */
-export const quickPurchase = async (accessToken: string, accountId: string, game: FreeGame, signal?: AbortSignal): Promise<QuickPurchaseResult> => {
+const quickPurchase = async (accessToken: string, accountId: string, game: FreeGame, signal?: AbortSignal): Promise<QuickPurchaseResult> => {
   const url = `${PURCHASE_BASE}/api/identities/${encodeURIComponent(accountId)}/quickPurchase`;
   const response = await request(url, {
     method: 'POST',
@@ -280,4 +263,13 @@ export const quickPurchase = async (accessToken: string, accountId: string, game
     reasonCode: data.reasonCode ?? '',
     orderId: data.purchaseResponse?.orderId || data.orderId || ''
   };
+};
+
+// Default Epic HTTP client; tests inject a fake through the same interface.
+export const epicClient: EpicClient = {
+  discoverFreeGames,
+  fetchCatalogItems,
+  verifyOfferPrice,
+  fetchEntitlements,
+  quickPurchase
 };

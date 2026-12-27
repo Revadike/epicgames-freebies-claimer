@@ -21,6 +21,10 @@ export const CLIENT_SECRET = '1371757d-23ee-4676-90cc-f6948e98b7ed';
 // OAuth scopes requested during SISU PKCE login.
 export const SCOPES = 'basic_profile friends_list country presence';
 
+// Fallback store region when an account profile omits country or locale.
+export const DEFAULT_COUNTRY = 'US';
+export const DEFAULT_LOCALE = 'en-US';
+
 const platform = process.platform === 'linux' ? 'linux' : process.platform === 'darwin' ? 'macos' : 'windows';
 
 // Launcher API user agent with the platform suffix used by current launcher builds.

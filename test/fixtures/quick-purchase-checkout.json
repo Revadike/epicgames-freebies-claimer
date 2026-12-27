@@ -1,8 +1,0 @@
-{
-  "quickPurchaseStatus": "CHECKOUT",
-  "reasonCode": "REQUIRES_CHECKOUT",
-  "purchaseResponse": {
-    "orderId": "synthetic-order-id",
-    "status": "CHECKOUT"
-  }
-}

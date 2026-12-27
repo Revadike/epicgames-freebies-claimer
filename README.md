@@ -15,12 +15,10 @@ Claim [available free game promotions](https://www.epicgames.com/store/free-game
 5. Claim freebies and profit!
 
 ## Configuration
-Settings live in `data/config.json`. The file is created with default values when absent. Missing keys use their defaults; invalid values log a warning and fall back to the default for that field (malformed JSON still fails).
+Settings live in `data/config.json`. The file is created with default values when absent. Missing keys use their defaults.
 
 | Setting                       | Default   | Description                                                                           |
 | ----------------------------- | --------- | ------------------------------------------------------------------------------------- |
-| `country`                     | `"US"`    | Fallback store country, account profile value takes priority.                         |
-| `locale`                      | `"en-US"` | Fallback store locale, account profile value takes priority.                          |
 | `loop`                        | `false`   | Whether to repeat cycles.                                                             |
 | `delay`                       | `1440`    | Minutes between repeat cycles.                                                        |
 | `checkForUpdates`             | `true`    | Notification-only GitHub Releases check. Disable with `--no-update-check` or `false`. |
@@ -39,11 +37,10 @@ Pass flags after `--`, e.g. `npm start -- --login`.
 | `--interactive`              | Interactive account manager                                                                                                     |
 | `--list-accounts`            | List accounts with masked labels and ids                                                                                        |
 | `--remove-account <account>` | Remove by accountId, email, or displayName                                                                                      |
-| `--refresh`                  | Force refresh-token rotation (`--account` restricts)                                                                            |
-| `--account <account>`        | Restrict claim, refresh, or inspect to one account                                                                              |
-| `--data <dir>`               | Override the data directory (config, accounts, logs, update cache)                                                              |
+| `--account <account>`        | Restrict claim or inspect to one account                                                                                        |
+| `--data <dir>`               | Override the data directory (config, accounts, logs)                                                                            |
 | `--no-update-check`          | Skip the GitHub Releases update check                                                                                           |
-| `--inspect` / `--dry-run`    | Read-only discovery, placeholder, ownership, and price check. It never purchases or notifies                                    |
+| `--inspect`                  | Read-only discovery, placeholder, ownership, and price check. It never purchases or notifies                                    |
 | `--help`, `--version`        | Usage and version                                                                                                               |
 
 Exit codes: `0` success, `1` error or claim failure, `2` auth expired (re-login required).
@@ -84,7 +81,7 @@ Configure a HTTP webhook:
 Works with Slack, Discord, ntfy, generic receivers, or a self-hosted Apprise API endpoint.
 
 ### How does the update check work?
-Checks GitHub Releases on startup and only logs a notice. Cached in `data/update-check.json` for 24 hours. Disable with `"checkForUpdates": false` or `--no-update-check`.
+Checks GitHub Releases once on startup and only logs a notice. Disable with `"checkForUpdates": false` or `--no-update-check`.
 
 ### Where are logs written?
 Console output plus daily files in `data/logs/` (`YYYYMMDD.log`, gitignored), formatted `YYYY-MM-DD HH:mm:ss | LEVEL | message`.
