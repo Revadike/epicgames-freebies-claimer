@@ -63,6 +63,20 @@ Guidance for automated agents working in this repository. EpicGames Freebies Cla
 - **No repetition:** do not duplicate logic or markup.
 - **No global pollution:** avoid single-use global variables.
 
+## Glossary
+- **Account**: An Epic Games account stored locally with its login session and regional preferences.
+- **Account Session**: The stored login state for an account, including access and refresh tokens, expiry times, profile details, and the DPoP key.
+- **Data Directory**: The folder holding configuration, stored accounts, and daily logs.
+- **Free Game**: An Epic Games Store promotion currently offered at no cost during its active window.
+- **Discovery**: The process of finding active and upcoming free games from Epic's store sources.
+- **Game Evaluation**: The per-game check of catalog details, ownership, code-only status, and zero-price eligibility before a claim.
+- **Session Handle**: The per-account runtime view that provides the masked label, effective region, and authenticated actions with automatic refresh and retry.
+- **Purchase Outcome**: The result of attempting to claim a game, ranging from confirmed ownership to rejection, error, or unconfirmed status.
+- **Epic Client**: The gateway used by claim and inspection flows to reach Epic's store and account services for discovery, checks, and purchases.
+- **Claim Run**: A single pass over one or more accounts that discovers free games, evaluates them, purchases eligible ones, and confirms ownership.
+- **Update Check**: A notification-only comparison of the running version against the latest GitHub release.
+- **Webhook Notification**: A best-effort HTTP POST summarizing claim results to a configured endpoint.
+
 ### Iron rule
 
 Be consistent, DRY, reuse wherever possible, minimize bloat and keep the code as simple as possible.
@@ -73,5 +87,5 @@ Be consistent, DRY, reuse wherever possible, minimize bloat and keep the code as
 - JSON writes are atomic (temp file + flush + rename) with `0600` file mode and `0700` directories.
 
 ## Docs and done
-- Update `README.md` when public CLI flags, config fields, or account/config schemas change. Keep `docs/docker.md` and `docs/github-actions.md` current, and update this file and `GLOSSARY.md` when conventions, architecture boundaries, or domain terms change.
+- Update `README.md` when public CLI flags, config fields, or account/config schemas change. Keep `docs/docker.md` and `docs/github-actions.md` current, and update this file (including the glossary) when conventions, architecture boundaries, or domain terms change.
 - Done when `npm run check` and `npm run build` pass, behavior changes have focused tests, and no secrets, logs, or generated data are committed.
