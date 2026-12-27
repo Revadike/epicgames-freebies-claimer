@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { SessionHandle } from '../src/accounts.ts';
 import { evaluateGame, purchaseGame } from '../src/checks.ts';
-import { runAccount } from '../src/claim.ts';
+import { runAccount, runAccounts } from '../src/claim.ts';
 import { AuthExpiredError } from '../src/epic/auth.ts';
+import { HttpError } from '../src/errors.ts';
 import { inspect } from '../src/inspect.ts';
-import type { Accounts, Entitlement, EpicClient, OfferPrice } from '../src/types.ts';
+import type { Accounts, Entitlement, EpicClient, OfferPrice, QuickPurchaseResult } from '../src/types.ts';
 import { makeConfig, makeGame, makeLogger, makeSession, useTempDataDir } from './helpers.ts';
 
 const ACCOUNT_ID = 'acct-123456';
@@ -41,12 +42,21 @@ const basePrice: OfferPrice = {
   currencyCode: 'USD'
 };
 
+const purchaseResult = (overrides: Partial<QuickPurchaseResult> = {}): QuickPurchaseResult => ({
+  quickPurchaseStatus: 'SUCCESS',
+  reasonCode: '',
+  orderId: 'order-1',
+  errorMessage: '',
+  ...overrides
+});
+
 const makeClient = (overrides: Partial<EpicClient> = {}): EpicClient => ({
   discoverFreeGames: async () => ({ active: [], upcoming: [], errors: [] }),
   fetchCatalogItems: async () => ['cat-1'],
   verifyOfferPrice: async () => basePrice,
   fetchEntitlements: async () => [],
-  quickPurchase: async () => ({ quickPurchaseStatus: 'SUCCESS', reasonCode: '', orderId: 'order-1' }),
+  ensureStoreEula: async () => false,
+  quickPurchase: async () => purchaseResult(),
   ...overrides
 });
 
@@ -94,7 +104,7 @@ describe('game evaluation', () => {
     }
   });
 
-  it('records catalog failures and empty catalog item lists', async () => {
+  it('records catalog failures and rejects offers with no catalog items', async () => {
     const failing = makeClient({
       fetchCatalogItems: async () => {
         throw new Error('catalog down');
@@ -131,7 +141,7 @@ describe('game evaluation', () => {
 describe('game purchase', () => {
   it('confirms claimed purchases from accepted statuses', async () => {
     const success = makeClient({
-      quickPurchase: async () => ({ quickPurchaseStatus: 'SUCCESS', reasonCode: '', orderId: 'order-1' }),
+      quickPurchase: async () => purchaseResult({ quickPurchaseStatus: 'SUCCESS', orderId: 'order-1' }),
       fetchEntitlements: async () => [makeEntitlement()]
     });
     assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: success }), {
@@ -141,7 +151,7 @@ describe('game purchase', () => {
     });
 
     const limit = makeClient({
-      quickPurchase: async () => ({ quickPurchaseStatus: 'REACHED_PURCHASE_LIMIT', reasonCode: '', orderId: 'order-2' }),
+      quickPurchase: async () => purchaseResult({ quickPurchaseStatus: 'REACHED_PURCHASE_LIMIT', orderId: 'order-2' }),
       fetchEntitlements: async () => [makeEntitlement()]
     });
     assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: limit }), {
@@ -151,14 +161,123 @@ describe('game purchase', () => {
     });
   });
 
+  it('keeps polling when entitlement lookups fail transiently', async () => {
+    let polls = 0;
+    const client = makeClient({
+      quickPurchase: async () => purchaseResult(),
+      fetchEntitlements: async () => {
+        polls += 1;
+        if (polls <= 2) {
+          throw new Error('entitlements unavailable');
+        }
+
+        return [makeEntitlement()];
+      }
+    });
+    assert.deepEqual(
+      await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client, pollIntervalMs: 0 }),
+      { outcome: 'claimed', orderId: 'order-1', detail: 'SUCCESS' }
+    );
+    assert.equal(polls, 3);
+
+    const alwaysFailing = makeClient({
+      quickPurchase: async () => purchaseResult(),
+      fetchEntitlements: async () => {
+        throw new Error('entitlements down');
+      }
+    });
+    assert.deepEqual(
+      await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: alwaysFailing, pollIntervalMs: 0 }),
+      {
+        outcome: 'unconfirmed',
+        orderId: 'order-1',
+        detail: 'SUCCESS; entitlement poll failed (entitlements down)'
+      }
+    );
+  });
+
+  it('confirms claims when the entitlement matches the offer id with different catalog item ids', async () => {
+    const client = makeClient({
+      quickPurchase: async () => purchaseResult(),
+      fetchEntitlements: async () => [makeEntitlement({ catalogItemId: 'weekly-offer' })]
+    });
+    assert.deepEqual(
+      await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client, pollIntervalMs: 0 }),
+      { outcome: 'claimed', orderId: 'order-1', detail: 'SUCCESS' }
+    );
+  });
+
+  it('reports unconfirmed when the entitlement never appears', async () => {
+    let polls = 0;
+    const client = makeClient({
+      quickPurchase: async () => purchaseResult(),
+      fetchEntitlements: async () => {
+        polls += 1;
+        return [];
+      }
+    });
+    assert.deepEqual(
+      await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client, pollIntervalMs: 0 }),
+      { outcome: 'unconfirmed', orderId: 'order-1', detail: 'SUCCESS' }
+    );
+    assert.equal(polls, 8);
+  });
+
+  it('reports checkout and rejected statuses without EULA lookups', async () => {
+    const checkout = makeClient({
+      quickPurchase: async () => purchaseResult({ quickPurchaseStatus: 'CHECKOUT', orderId: '' })
+    });
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: checkout }), {
+      outcome: 'rejected',
+      orderId: '',
+      detail: 'CHECKOUT: checkout required'
+    });
+
+    const rejected = makeClient({
+      quickPurchase: async () => purchaseResult({ quickPurchaseStatus: 'REJECTED', reasonCode: 'EULA_REQUIRED', orderId: '' })
+    });
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: rejected }), {
+      outcome: 'rejected',
+      orderId: '',
+      detail: 'REJECTED; reason: EULA_REQUIRED'
+    });
+  });
+
+  it('reports HTTP 429 rate limits with the retry delay', async () => {
+    const limited = makeClient({
+      quickPurchase: async () => {
+        throw new HttpError('quickPurchase: Request failed (HTTP 429)', 429, '', '', { 'retry-after': '120' });
+      }
+    });
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: limited }), {
+      outcome: 'rejected',
+      orderId: '',
+      detail: 'rate limited (HTTP 429); retry in 120s'
+    });
+  });
+
   it('reports rejected statuses and unexpected purchase failures', async () => {
     const rejected = makeClient({
-      quickPurchase: async () => ({ quickPurchaseStatus: 'FAILED', reasonCode: 'NOT_ELIGIBLE', orderId: 'order-3' })
+      quickPurchase: async () => purchaseResult({ quickPurchaseStatus: 'FAILED', reasonCode: 'NOT_ELIGIBLE', orderId: 'order-3' })
     });
     assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: rejected }), {
       outcome: 'rejected',
       orderId: 'order-3',
       detail: 'FAILED (NOT_ELIGIBLE)'
+    });
+
+    const captchaFailed = makeClient({
+      quickPurchase: async () => purchaseResult({
+        quickPurchaseStatus: 'CAPTCHA_VERIFY_FAILED',
+        reasonCode: 'CAPTCHA',
+        orderId: '',
+        errorMessage: 'captcha rejected'
+      })
+    });
+    assert.deepEqual(await purchaseGame(makeHandle(), ACCOUNT_ID, makeGame(), ['cat-1'], { client: captchaFailed }), {
+      outcome: 'rejected',
+      orderId: '',
+      detail: 'CAPTCHA_VERIFY_FAILED: captcha verification failed; reason: CAPTCHA; captcha rejected'
     });
 
     const failed = makeClient({
@@ -196,7 +315,7 @@ describe('account claim runs', () => {
       discoverFreeGames: async () => ({ active: [game], upcoming: [], errors: [] }),
       quickPurchase: async () => {
         purchased = true;
-        return { quickPurchaseStatus: 'SUCCESS', reasonCode: '', orderId: 'order-1' };
+        return purchaseResult();
       },
       fetchEntitlements: async () => (purchased ? [makeEntitlement()] : [])
     });
@@ -209,7 +328,7 @@ describe('account claim runs', () => {
     assert.equal(result.authExpired, false);
     assert.deepEqual(result.notifications, [`${LABEL} claimed 1 freebies: Game`]);
     assert.deepEqual(logger.infos, [
-      `Found 1 unclaimed freebie(s) for ${LABEL}`,
+      `Found 1 active freebie(s) for ${LABEL}`,
       `${LABEL}: Successfully claimed Game (order-1)`
     ]);
     await assert.rejects(access(join(temp.path, 'accounts.json')), { code: 'ENOENT' });
@@ -222,7 +341,7 @@ describe('account claim runs', () => {
       fetchEntitlements: async () => [makeEntitlement()],
       quickPurchase: async () => {
         purchaseCalls += 1;
-        return { quickPurchaseStatus: 'SUCCESS', reasonCode: '', orderId: 'order-1' };
+        return purchaseResult();
       }
     });
     const logger = makeLogger();
@@ -252,7 +371,7 @@ describe('account claim runs', () => {
       }),
       quickPurchase: async () => {
         purchaseCalls += 1;
-        return { quickPurchaseStatus: 'SUCCESS', reasonCode: '', orderId: 'order-1' };
+        return purchaseResult();
       }
     });
     const logger = makeLogger();
@@ -288,7 +407,7 @@ describe('account claim runs', () => {
     );
     assert.deepEqual(result.notifications, [`${LABEL} has no unclaimed freebies`]);
     assert.equal(entitlementCalls, 0);
-    assert.deepEqual(logger.infos, [`Found 0 unclaimed freebie(s) for ${LABEL}`]);
+    assert.deepEqual(logger.infos, [`Found 0 active freebie(s) for ${LABEL}`]);
   });
 
   it('reports auth expiry from discovery with a re-login warning', async () => {
@@ -303,6 +422,177 @@ describe('account claim runs', () => {
     assert.equal(result.error, 'expired');
     assert.deepEqual(result.notifications, [`${LABEL} login expired; run --login`]);
     assert.deepEqual(logger.warns, [`Failed to login as ${LABEL} (login expired; run --login)`]);
+  });
+
+  it('checks the store EULA once per account only when purchasing', async () => {
+    const games = [
+      makeGame({ title: 'Game 1', offerId: 'offer-1', slug: 'game-1' }),
+      makeGame({ title: 'Game 2', offerId: 'offer-2', slug: 'game-2' })
+    ];
+    const owned = new Set<string>();
+    let eulaCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: games, upcoming: [], errors: [] }),
+      fetchCatalogItems: async (_token, _namespace, offerId) => [`cat-${offerId}`],
+      fetchEntitlements: async (_token, accountId) => (owned.has(accountId) ? [makeEntitlement({ catalogItemId: 'offer-1' }), makeEntitlement({ id: 'ent-2', catalogItemId: 'offer-2' })] : []),
+      ensureStoreEula: async () => {
+        eulaCalls += 1;
+        return true;
+      },
+      quickPurchase: async (_token, accountId) => {
+        owned.add(accountId);
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(makeAccounts(), ACCOUNT_ID, makeConfig({ acceptEulas: true }), logger, { client });
+    assert.deepEqual(result.claimed, ['Game 1', 'Game 2']);
+    assert.equal(eulaCalls, 1);
+    assert.equal(logger.infos.filter((line) => line.endsWith(': Store EULA accepted')).length, 1);
+  });
+
+  it('does not log EULA acceptance when nothing is pending', async () => {
+    const game = makeGame();
+    let purchased = false;
+    let eulaCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: [game], upcoming: [], errors: [] }),
+      fetchEntitlements: async () => (purchased ? [makeEntitlement()] : []),
+      ensureStoreEula: async () => {
+        eulaCalls += 1;
+        return false;
+      },
+      quickPurchase: async () => {
+        purchased = true;
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(makeAccounts(), ACCOUNT_ID, makeConfig({ acceptEulas: true }), logger, { client });
+    assert.deepEqual(result.claimed, ['Game']);
+    assert.equal(eulaCalls, 1);
+    assert.equal(logger.infos.some((line) => line.includes('Store EULA accepted')), false);
+  });
+
+  it('skips the store EULA check by default', async () => {
+    const game = makeGame();
+    let purchased = false;
+    let eulaCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: [game], upcoming: [], errors: [] }),
+      fetchEntitlements: async () => (purchased ? [makeEntitlement()] : []),
+      ensureStoreEula: async () => {
+        eulaCalls += 1;
+        return true;
+      },
+      quickPurchase: async () => {
+        purchased = true;
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(makeAccounts(), ACCOUNT_ID, makeConfig(), logger, { client });
+    assert.deepEqual(result.claimed, ['Game']);
+    assert.equal(eulaCalls, 0);
+  });
+
+  it('warns and continues claiming when the store EULA check fails', async () => {
+    const game = makeGame();
+    let purchased = false;
+    const accounts = makeAccounts();
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: [game], upcoming: [], errors: [] }),
+      fetchEntitlements: async () => (purchased ? [makeEntitlement()] : []),
+      ensureStoreEula: async () => {
+        throw new Error('eula service down');
+      },
+      quickPurchase: async () => {
+        purchased = true;
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(accounts, ACCOUNT_ID, makeConfig({ acceptEulas: true }), logger, { client });
+    assert.deepEqual(result.claimed, ['Game']);
+    assert.deepEqual(result.failed, []);
+    assert.ok(logger.warns.includes(`${LABEL}: Failed to check store EULA (eula service down)`));
+  });
+
+  it('reports auth expiry from the store EULA check', async () => {
+    const accounts: Accounts = { [ACCOUNT_ID]: makeSession({ refreshToken: '' }) };
+    let purchaseCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: [makeGame()], upcoming: [], errors: [] }),
+      fetchEntitlements: async () => [],
+      ensureStoreEula: async () => {
+        throw new AuthExpiredError('expired');
+      },
+      quickPurchase: async () => {
+        purchaseCalls += 1;
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(accounts, ACCOUNT_ID, makeConfig({ acceptEulas: true }), logger, { client });
+    assert.equal(result.authExpired, true);
+    assert.equal(result.error, 'Refresh token is empty');
+    assert.deepEqual(result.claimed, []);
+    assert.equal(purchaseCalls, 0);
+    assert.deepEqual(result.notifications, [`${LABEL} login expired; run --login`]);
+  });
+
+  it('runs each selected account through discovery and the store EULA check', async () => {
+    const accounts: Accounts = {
+      [ACCOUNT_ID]: makeSession({ displayName: 'First' }),
+      'acct-654321': makeSession({ displayName: 'Second' })
+    };
+    const owned = new Set<string>();
+    let discoveryCalls = 0;
+    let eulaCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => {
+        discoveryCalls += 1;
+        return { active: [makeGame()], upcoming: [], errors: [] };
+      },
+      fetchEntitlements: async (_token, accountId) => (owned.has(accountId) ? [makeEntitlement()] : []),
+      ensureStoreEula: async () => {
+        eulaCalls += 1;
+        return true;
+      },
+      quickPurchase: async (_token, accountId) => {
+        owned.add(accountId);
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const results = await runAccounts(accounts, makeConfig({ acceptEulas: true }), logger, { client });
+    assert.equal(results.length, 2);
+    assert.equal(discoveryCalls, 2);
+    assert.equal(eulaCalls, 2);
+    assert.ok(results.every((result) => result.claimed.length === 1));
+  });
+
+  it('recognizes already-owned games by offer id without purchasing or checking the EULA', async () => {
+    let purchaseCalls = 0;
+    let eulaCalls = 0;
+    const client = makeClient({
+      discoverFreeGames: async () => ({ active: [makeGame()], upcoming: [], errors: [] }),
+      fetchCatalogItems: async () => ['cat-1'],
+      fetchEntitlements: async () => [makeEntitlement({ catalogItemId: 'weekly-offer' })],
+      ensureStoreEula: async () => {
+        eulaCalls += 1;
+        return true;
+      },
+      quickPurchase: async () => {
+        purchaseCalls += 1;
+        return purchaseResult();
+      }
+    });
+    const logger = makeLogger();
+    const result = await runAccount(makeAccounts(), ACCOUNT_ID, makeConfig(), logger, { client });
+    assert.deepEqual(result.alreadyOwned, ['Game']);
+    assert.equal(purchaseCalls, 0);
+    assert.equal(eulaCalls, 0);
   });
 });
 

@@ -58,4 +58,41 @@ describe('findOwned', () => {
     assert.equal(findOwned(entitlements, makeGame({ namespace: 'missing-ns', offerId: 'missing-offer' })), undefined);
     assert.equal(findOwned([], makeGame({})), undefined);
   });
+
+  it('matches active entitlements regardless of grant type or active flag', () => {
+    const base: Entitlement = {
+      id: 'ent-a',
+      namespace: 'ns',
+      catalogItemId: 'cat',
+      status: 'ACTIVE',
+      entitlementName: 'grant'
+    };
+    const withExtra = (extra: Record<string, unknown>): Entitlement => ({ ...base, ...extra });
+    const game = makeGame({ namespace: 'ns', offerId: 'offer', catalogItemIds: ['cat'] });
+    assert.equal(findOwned([withExtra({ entitlementType: 'AUDIENCE' })], game)?.id, 'ent-a');
+    assert.equal(findOwned([withExtra({ active: false })], game)?.id, 'ent-a');
+    assert.equal(
+      findOwned([{ ...base, status: undefined } as unknown as Entitlement], game),
+      undefined
+    );
+    assert.equal(findOwned([{ ...base, status: '' }], game), undefined);
+  });
+
+  it('matches either offer id or catalog item id when both are present', () => {
+    const mixed: Entitlement[] = [
+      { id: 'ent-offer', namespace: 'ns', catalogItemId: 'shared-offer', status: 'ACTIVE', entitlementName: 'offer-match' },
+      { id: 'ent-cat', namespace: 'ns', catalogItemId: 'cat-real', status: 'ACTIVE', entitlementName: 'catalog-match' }
+    ];
+    const catalogOnly = makeGame({ namespace: 'ns', offerId: 'different-offer', catalogItemIds: ['cat-real'] });
+    assert.equal(findOwned(mixed, catalogOnly)?.id, 'ent-cat');
+
+    const withCatalog = makeGame({ namespace: 'ns', offerId: 'shared-offer', catalogItemIds: ['cat-real'] });
+    assert.equal(findOwned(mixed, withCatalog)?.id, 'ent-offer');
+
+    const missingCatalog = makeGame({ namespace: 'ns', offerId: 'shared-offer', catalogItemIds: ['cat-missing'] });
+    assert.equal(findOwned(mixed, missingCatalog)?.id, 'ent-offer');
+
+    const offerOnly = makeGame({ namespace: 'ns', offerId: 'shared-offer', catalogItemIds: [] });
+    assert.equal(findOwned(mixed, offerOnly)?.id, 'ent-offer');
+  });
 });

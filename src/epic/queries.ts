@@ -18,7 +18,7 @@ export const SEARCH_STORE_QUERY = /* GraphQL */ `
           catalogNs { mappings { pageSlug pageType } }
           offerMappings { pageSlug pageType }
           price(country: $country) {
-            totalPrice { originalPrice discountPrice currencyCode }
+            totalPrice { originalPrice discountPrice discount voucherDiscount currencyCode }
             lineOffers { appliedRules { startDate endDate discountSetting { discountType discountPercentage } } }
           }
         }

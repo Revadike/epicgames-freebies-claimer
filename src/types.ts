@@ -8,6 +8,7 @@ export interface Config {
   webhookUrl: string | null;
   webhookFormat: 'json' | 'text';
   notifyIfNoUnclaimedFreebies: boolean;
+  acceptEulas: boolean;
 }
 
 // Stored Epic account session with OAuth tokens and the DPoP private key.
@@ -161,6 +162,7 @@ export interface QuickPurchaseResult {
   quickPurchaseStatus: string;
   reasonCode: string;
   orderId: string;
+  errorMessage: string;
 }
 
 // Epic HTTP actions shared by the claim and inspection flows.
@@ -169,6 +171,7 @@ export interface EpicClient {
   fetchCatalogItems(accessToken: string, namespace: string, offerId: string, country: string, locale: string, signal?: AbortSignal): Promise<string[]>;
   verifyOfferPrice(namespace: string, offerId: string, country: string, signal?: AbortSignal): Promise<OfferPrice>;
   fetchEntitlements(accessToken: string, accountId: string, signal?: AbortSignal): Promise<Entitlement[]>;
+  ensureStoreEula(accessToken: string, accountId: string, locale: string, signal?: AbortSignal): Promise<boolean>;
   quickPurchase(accessToken: string, accountId: string, game: FreeGame, signal?: AbortSignal): Promise<QuickPurchaseResult>;
 }
 
@@ -176,6 +179,8 @@ export interface QuickPurchaseResponse {
   quickPurchaseStatus?: string;
   reasonCode?: string;
   orderId?: string;
+  errorMessage?: string;
+  message?: string;
   purchaseResponse?: {
     orderId?: string;
   };
@@ -223,6 +228,8 @@ interface StoreItem {
 interface TotalPrice {
   originalPrice?: number;
   discountPrice?: number;
+  discount?: number;
+  voucherDiscount?: number;
   currencyCode?: string;
 }
 

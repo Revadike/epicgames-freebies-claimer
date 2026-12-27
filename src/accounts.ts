@@ -221,6 +221,7 @@ export const listAccounts = (accounts: Accounts, print: (message: string) => voi
  * @returns `true` when an account was removed and saved.
  */
 export const removeAccount = async (accounts: Accounts, selector: string): Promise<boolean> => {
+  // Server-side revoke exists at DELETE /account/api/oauth/sessions/kill/:session; the launcher does not revoke on sign-out.
   const resolved = resolveAccount(accounts, selector);
   if (!resolved) {
     return false;

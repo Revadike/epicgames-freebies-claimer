@@ -4,5 +4,6 @@
   "checkForUpdates": true,
   "webhookUrl": null,
   "webhookFormat": "json",
-  "notifyIfNoUnclaimedFreebies": false
+  "notifyIfNoUnclaimedFreebies": false,
+  "acceptEulas": false
 }

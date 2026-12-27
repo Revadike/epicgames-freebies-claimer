@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders } from 'node:http';
 import type { HttpResponse } from './types.ts';
 
 const MAX_ERROR_TEXT = 300;
@@ -17,8 +18,9 @@ export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
   readonly body?: string;
+  readonly headers?: IncomingHttpHeaders;
 
-  constructor(message: string, status: number, code = '', body?: string) {
+  constructor(message: string, status: number, code = '', body?: string, headers?: IncomingHttpHeaders) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
@@ -26,8 +28,25 @@ export class HttpError extends Error {
     if (body !== undefined) {
       this.body = body;
     }
+
+    if (headers !== undefined) {
+      this.headers = headers;
+    }
   }
 }
+
+/**
+ * Detect an HTML anti-bot or proxy block page.
+ *
+ * @param response Response headers and body to classify.
+ * @returns Whether the payload looks like an HTML challenge page.
+ */
+export const isChallengeResponse = (response: Pick<HttpResponse, 'headers' | 'text'>): boolean => {
+  const contentType = response.headers['content-type'];
+  const type = Array.isArray(contentType) ? contentType[0] : contentType;
+  const body = response.text.trimStart().toLowerCase();
+  return (type?.toLowerCase().includes('text/html') ?? false) || body.startsWith('<!doctype html') || body.startsWith('<html');
+};
 
 /**
  * Parse an Epic or plain-text error body into a code and message.
@@ -80,8 +99,12 @@ export const parseError = (text: string): { code: string; message: string } => {
  * @returns An {@link HttpError} containing the parsed code, message, and raw body.
  */
 export const httpError = (response: HttpResponse, context?: string): HttpError => {
-  const { code, message } = parseError(response.text);
   const prefix = context ? `${context}: ` : '';
+  if (isChallengeResponse(response)) {
+    return new HttpError(`${prefix}Request failed (HTTP ${response.status}): blocked by an anti-bot or proxy challenge`, response.status, '', response.text, response.headers);
+  }
+
+  const { code, message } = parseError(response.text);
   const detail = message ? `: ${message}` : '';
-  return new HttpError(`${prefix}Request failed (HTTP ${response.status})${detail}`, response.status, code, response.text);
+  return new HttpError(`${prefix}Request failed (HTTP ${response.status})${detail}`, response.status, code, response.text, response.headers);
 };

@@ -27,30 +27,33 @@ const priceOf = (offer: StoreOffer): Pick<FreeGame, 'originalPrice' | 'discountP
   return { originalPrice: total?.originalPrice ?? 0, discountPrice: total?.discountPrice ?? 0, currencyCode: total?.currencyCode ?? '' };
 };
 
-const mappingSlug = (mappings?: Mapping[] | null): string =>
+const mappingSlug = (mappings: Mapping[] | null | undefined, pageType: string): string =>
   (mappings ?? [])
-    .map((mapping) => (mapping?.pageType?.toLowerCase() === 'producthome' ? normalizeSlug(mapping.pageSlug) : ''))
+    .filter((mapping) => mapping?.pageType?.toLowerCase() === pageType)
+    .map((mapping) => normalizeSlug(mapping.pageSlug))
     .find(Boolean) ?? '';
 
+// Offer-specific mappings win over namespace-wide ones; productHome is the store page.
 const offerSlug = (offer: StoreOffer): string =>
-  mappingSlug(offer.catalogNs?.mappings) ||
-  mappingSlug(offer.offerMappings) ||
+  mappingSlug(offer.offerMappings, 'producthome') ||
+  mappingSlug(offer.catalogNs?.mappings, 'producthome') ||
+  mappingSlug(offer.offerMappings, 'offer') ||
+  mappingSlug(offer.catalogNs?.mappings, 'offer') ||
   normalizeSlug(offer.productSlug) ||
   normalizeSlug(offer.urlSlug);
 
-const isPlaceholder = (offer: StoreOffer, slug: string): boolean => {
-  const title = firstString(offer.title).toLowerCase();
+// Placeholder entries carry structural server markers; titles change per sale and locale.
+const EPIC_DEV_TEST_SELLER_ID = 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn';
+const PLACEHOLDER_EFFECTIVE_HORIZON_MS = 5 * 365 * 24 * 60 * 60 * 1000;
+const isPlaceholder = (offer: StoreOffer, nowMs: number): boolean => {
   const sellerName = firstString(offer.seller?.name).toLowerCase();
   const effectiveDate = Date.parse(firstString(offer.effectiveDate));
-  const text = `${title} ${firstString(offer.urlSlug).toLowerCase()} ${firstString(offer.productSlug).toLowerCase()} ${slug}`;
   return (
-    text.includes('mystery') ||
-    title.includes('神秘') ||
     firstString(offer.offerType).toUpperCase() === 'OTHERS' ||
     offer.isCodeRedemptionOnly === true ||
     sellerName.includes('epic dev test account') ||
-    firstString(offer.seller?.id).toLowerCase() === 'o-ufmrk5furrrxgsp5tdngefzt5rxdcn' ||
-    (!Number.isNaN(effectiveDate) && effectiveDate >= Date.UTC(2060, 0, 1)) ||
+    firstString(offer.seller?.id).toLowerCase() === EPIC_DEV_TEST_SELLER_ID ||
+    (!Number.isNaN(effectiveDate) && effectiveDate - nowMs > PLACEHOLDER_EFFECTIVE_HORIZON_MS) ||
     (offer.categories ?? []).some((category) => category?.path?.toLowerCase().includes('freegames/vaulted') ?? false)
   );
 };
@@ -64,8 +67,12 @@ const ruleWindow = (rule: PriceRule): PromoWindow => ({
   discountPercentage: rule.discountSetting?.discountPercentage ?? 0
 });
 
-const isFreeWindow = (window: PromoWindow): boolean =>
-  window.discountPercentage === 0 && (!window.discountType || window.discountType === 'PERCENTAGE');
+const isFreeDiscount = (discountType: string | undefined, discountPercentage: number | undefined): boolean => {
+  const type = (discountType ?? '').toUpperCase();
+  return (discountPercentage ?? 0) === 0 && (!type || type === 'PERCENTAGE');
+};
+
+const isFreeWindow = (window: PromoWindow): boolean => isFreeDiscount(window.discountType, window.discountPercentage);
 
 const windowsOf = (groups?: PromoGroup[] | null): PromoWindow[] =>
   (groups ?? [])
@@ -112,7 +119,8 @@ export const parseFeed = (payload: StoreResponse, now: Date): { active: FreeGame
   const upcoming: FreeGame[] = [];
   for (const offer of elements) {
     const slug = offerSlug(offer);
-    const placeholder = isPlaceholder(offer, slug);
+    // Placeholders stay unresolved until mergeGames matches a revealed sales offer with the same slug.
+    const placeholder = isPlaceholder(offer, nowMs);
     const activeWindow = selectActiveWindow(offer.promotions?.promotionalOffers, nowMs);
     if (activeWindow) {
       active.push(feedGame(offer, activeWindow, slug, placeholder));
@@ -128,38 +136,33 @@ export const parseFeed = (payload: StoreResponse, now: Date): { active: FreeGame
   return { active, upcoming };
 };
 
-interface SalesWindow { startMs: number; endMs: number; free: boolean }
+interface SalesWindow { startMs: number; endMs: number }
 
 const selectSalesWindow = (offer: StoreOffer, nowMs: number): { start: string; end: string } | null => {
   const rules = (offer.price?.lineOffers ?? []).flatMap((lineOffer) => lineOffer?.appliedRules ?? []);
-  const windows = rules.flatMap<SalesWindow>((rule) => {
-    const endMs = Date.parse(firstString(rule?.endDate));
-    if (Number.isNaN(endMs)) {
-      return [];
-    }
-
-    const startMs = Date.parse(firstString(rule?.startDate));
-    return [
-      {
-        startMs: Number.isNaN(startMs) ? nowMs : startMs,
-        endMs,
-        free: (rule?.discountSetting?.discountPercentage ?? 0) === 0
-      }
-    ];
-  });
-  if (windows.length === 0) {
+  // Ruleless offers are judged by the later catalog price guard; rules with a real free end date win.
+  if (rules.length === 0) {
     return { start: new Date(nowMs).toISOString(), end: '' };
   }
 
-  // Free windows win; ties go to the earliest ending window.
-  const [best] = windows
-    .filter((window) => window.endMs > nowMs)
-    .sort((a, b) => Number(b.free) - Number(a.free) || a.endMs - b.endMs);
+  const [best] = rules
+    .filter((rule) => isFreeDiscount(rule?.discountSetting?.discountType, rule?.discountSetting?.discountPercentage))
+    .map<SalesWindow | undefined>((rule) => {
+      const endMs = Date.parse(firstString(rule?.endDate));
+      if (Number.isNaN(endMs)) {
+        return undefined;
+      }
+
+      const startMs = Date.parse(firstString(rule?.startDate));
+      return { startMs: Number.isNaN(startMs) ? nowMs : startMs, endMs };
+    })
+    .filter((window): window is SalesWindow => window !== undefined && window.endMs > nowMs)
+    .sort((a, b) => a.endMs - b.endMs);
   return best ? { start: new Date(best.startMs).toISOString(), end: new Date(best.endMs).toISOString() } : null;
 };
 
-const SALE_OFFER_TYPES = new Set(['BASE_GAME', 'BUNDLE']);
-
+// OTHERS wraps placeholders; DLC/ADD_ON need an owned base game and fail prerequisites_not_satisfied.
+// Unknown future offer types still pass through.
 /**
  * Parse GraphQL store sale offers into free games.
  *
@@ -172,12 +175,18 @@ export const parseSales = (elements: StoreOffer[], now: Date): FreeGame[] => {
   for (const offer of elements) {
     const offerType = (offer.offerType ?? '').toUpperCase();
     const { originalPrice, discountPrice, currencyCode } = priceOf(offer);
+    const total = offer.price?.totalPrice;
     const slug = offerSlug(offer);
     const isCandidate =
-      SALE_OFFER_TYPES.has(offerType) &&
+      offerType !== '' &&
+      offerType !== 'OTHERS' &&
+      offerType !== 'DLC' &&
+      offerType !== 'ADD_ON' &&
+      offer.isCodeRedemptionOnly !== true &&
       discountPrice === 0 &&
       originalPrice > 0 &&
-      offer.isCodeRedemptionOnly !== true &&
+      (total?.discount === undefined || total.discount === originalPrice) &&
+      (total?.voucherDiscount ?? 0) <= 0 &&
       slug !== '' &&
       !/-(?:android|ios)-/.test(slug.toLowerCase());
     if (!isCandidate) {
@@ -189,12 +198,13 @@ export const parseSales = (elements: StoreOffer[], now: Date): FreeGame[] => {
       continue;
     }
 
+    const { title = '', namespace = '', id: offerId = '' } = offer;
     games.push({
-      title: offer.title ?? '',
-      namespace: offer.namespace ?? '',
-      offerId: offer.id ?? '',
+      title,
+      namespace,
+      offerId,
       slug,
-      offerType: offer.offerType ?? '',
+      offerType,
       isCodeRedemptionOnly: false,
       originalPrice,
       discountPrice,
@@ -237,9 +247,12 @@ const mergeGame = (feed: FreeGame, sales: FreeGame): FreeGame => ({
   unresolved: false
 });
 
+const offerKeyOf = (game: FreeGame): string =>
+  game.namespace && game.offerId ? `${game.namespace}/${game.offerId}`.toLowerCase() : '';
+
 /**
  * Merge static feed games with GraphQL sales games.
- * Placeholder feed entries are replaced by matching sales offers; unmatched sales are appended.
+ * Feed entries match sales by namespace/offer id then slug; placeholders are replaced and unmatched sales appended.
  *
  * @param feedActive Active games parsed from the static feed.
  * @param feedUpcoming Upcoming games parsed from the static feed.
@@ -247,7 +260,13 @@ const mergeGame = (feed: FreeGame, sales: FreeGame): FreeGame => ({
  */
 export const mergeGames = (feedActive: FreeGame[], feedUpcoming: FreeGame[], sales: FreeGame[]): { active: FreeGame[]; upcoming: FreeGame[] } => {
   const salesBySlug = new Map<string, FreeGame>();
+  const salesByOffer = new Map<string, FreeGame>();
   for (const game of sales) {
+    const offerKey = offerKeyOf(game);
+    if (offerKey && !salesByOffer.has(offerKey)) {
+      salesByOffer.set(offerKey, game);
+    }
+
     if (game.slug && !salesBySlug.has(game.slug.toLowerCase())) {
       salesBySlug.set(game.slug.toLowerCase(), game);
     }
@@ -255,7 +274,10 @@ export const mergeGames = (feedActive: FreeGame[], feedUpcoming: FreeGame[], sal
 
   const usedSales = new Set<FreeGame>();
   const active = feedActive.map((game) => {
-    const match = game.slug ? salesBySlug.get(game.slug.toLowerCase()) : undefined;
+    const offerKey = offerKeyOf(game);
+    const match =
+      (offerKey ? salesByOffer.get(offerKey) : undefined) ??
+      (game.slug ? salesBySlug.get(game.slug.toLowerCase()) : undefined);
     if (!match) {
       return game;
     }

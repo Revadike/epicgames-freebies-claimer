@@ -1,9 +1,26 @@
 import { createSessionHandle, maskAccountId, reportAccountError, selectAccounts } from './accounts.ts';
+import type { SessionHandle } from './accounts.ts';
 import { evaluateGame, purchaseGame } from './checks.ts';
 import { epicClient } from './epic/api.ts';
+import { isAuthExpired } from './epic/auth.ts';
+import { errorMessage } from './errors.ts';
 import type { Logger } from './logger.ts';
 import { buildNotifications } from './notify.ts';
 import type { Accounts, AccountResult, Config, Entitlement, EpicClient, FreeGame } from './types.ts';
+
+const acceptStoreEula = async (handle: SessionHandle, client: EpicClient, accountId: string, locale: string, logger: Logger, label: string, signal?: AbortSignal): Promise<void> => {
+  try {
+    if (await handle.withTokenRetry((token) => client.ensureStoreEula(token, accountId, locale, signal))) {
+      logger.info(`${label}: Store EULA accepted`);
+    }
+  } catch (error) {
+    if (isAuthExpired(error)) {
+      throw error;
+    }
+
+    logger.warn(`${label}: Failed to check store EULA (${errorMessage(error)})`);
+  }
+};
 
 /**
  * Run discovery, ownership and price checks, purchase, and verification for one account.
@@ -43,6 +60,7 @@ export const runAccount = async (
   };
 
   // Claim one free game: skip placeholders, evaluate the guard, then purchase and confirm.
+  let eulaChecked = false;
   const claimGame = async (entitlements: Entitlement[], game: FreeGame): Promise<void> => {
     const { title } = game;
     const fail = (reason: string, logDetail: string, level: 'warn' | 'error' = 'warn'): void => {
@@ -77,6 +95,15 @@ export const runAccount = async (
       return;
     }
 
+    // Check once per account, only when a purchase is actually needed.
+    if (!eulaChecked) {
+      eulaChecked = true;
+      if (config.acceptEulas) {
+        // Re-check each run: Epic bumps the EULA version (v5 -> v6 in 2025), so a stored flag goes stale.
+        await acceptStoreEula(handle, client, accountId, locale, logger, label, signal);
+      }
+    }
+
     const purchase = await purchaseGame(handle, accountId, game, check.catalogItemIds, { client, signal });
     if (purchase.outcome === 'claimed') {
       result.claimed.push(title);
@@ -85,7 +112,8 @@ export const runAccount = async (
     }
 
     if (purchase.outcome === 'unconfirmed') {
-      fail(`not confirmed owned${purchase.detail ? ` (${purchase.detail})` : ''}`, 'not confirmed owned');
+      const detail = `not confirmed owned${purchase.detail ? ` (${purchase.detail})` : ''}`;
+      fail(detail, detail);
       return;
     }
 
@@ -100,7 +128,7 @@ export const runAccount = async (
     }
 
     const games = discovery.active;
-    logger.info(`Found ${games.length} unclaimed freebie(s) for ${label}`);
+    logger.info(`Found ${games.length} active freebie(s) for ${label}`);
     if (games.length > 0) {
       const entitlements = await handle.withTokenRetry((token) => client.fetchEntitlements(token, accountId, signal));
       for (const game of games) {

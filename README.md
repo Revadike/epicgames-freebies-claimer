@@ -25,6 +25,7 @@ Settings live in `data/config.json`. The file is created with default values whe
 | `webhookUrl`                  | `null`    | Optional webhook URL.                                                                 |
 | `webhookFormat`               | `"json"`  | Webhook format: `json` or `text`.                                                     |
 | `notifyIfNoUnclaimedFreebies` | `false`   | Whether to send a webhook notification when no unclaimed freebies are found.          |
+| `acceptEulas`                 | `false`   | Opt in to accepting a pending store EULA (`egstore`) before claiming.                |
 
 ## CLI flags
 Pass flags after `--`, e.g. `npm start -- --login`.
@@ -70,8 +71,11 @@ Pass `--alt-login` to skip the listener and paste the full redirected callback U
 ### Where are accounts stored?
 In `data/accounts.json`, keyed by `accountId` with `email`, `displayName`, `country`, and `locale` metadata.
 
+### What about EULA agreements?
+With `acceptEulas` enabled (disabled by default), each claim run checks for a pending Epic Games Store EULA (`egstore`) right before purchasing and accepts it only if pending. Leave it disabled to handle EULAs manually in the launcher or on the website.
+
 ### How are tokens handled?
-Refresh tokens rotate on every refresh and persist immediately. The DPoP key stays stable for the refresh token lifetime. Stored tokens, keys, full ids, and emails are never logged or leave your machine.
+Refresh tokens rotate on every refresh and persist immediately. The DPoP key stays stable for the refresh token lifetime. Token requests retry transient network, 429, and 5xx failures. Stored tokens, keys, full ids, and emails are never logged or leave your machine.
 
 ### How do I get notifications?
 Configure a HTTP webhook:

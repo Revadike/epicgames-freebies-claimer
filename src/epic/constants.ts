@@ -14,6 +14,9 @@ export const CATALOG_BASE = 'https://catalog-public-service-prod06.ol.epicgames.
 export const ENTITLEMENT_BASE = 'https://entitlement-public-service-prod08.ol.epicgames.com';
 // Launcher purchase service base URL.
 export const PURCHASE_BASE = 'https://purchase-service-prod-public.cdce.live.use1a.on.epicgames.com/purchase';
+// EULA tracking service; launcher installs/launches and engine/tool grants check pending agreements.
+export const EULA_BASE = 'https://eulatracking-public-service-prod06.ol.epicgames.com';
+// Alternative ownership source (needs `library` scope): https://distro-gateway-prod.ol.epicgames.com/library/api/public/v2/items
 
 // Public SISU OAuth client embedded in EpicGamesLauncher 0.115.
 export const CLIENT_ID = 'c85f4c6238b04d3399bc0080e83b83fc';
@@ -27,9 +30,9 @@ export const DEFAULT_LOCALE = 'en-US';
 
 const platform = process.platform === 'linux' ? 'linux' : process.platform === 'darwin' ? 'macos' : 'windows';
 
-// Launcher API user agent with the platform suffix used by current launcher builds.
+// Launcher API user agent; only the (windows) suffix is confirmed.
 export const API_UA = `EpicGamesLauncherV2/0.137.0+gee72a20 (${platform})`;
-// Storefront GraphQL user agent.
+// Storefront UA; browser UAs get a Cloudflare challenge.
 export const STORE_UA = 'EpicGamesLauncher/2 (+https://store.epicgames.com)';
 
 // Loopback callback path registered for the launcher client.
@@ -54,3 +57,5 @@ export const ENTITLEMENT_PAGE_SIZE = 1000;
 export const POLL_ATTEMPTS = 8;
 // Delay between launcher status poll attempts in milliseconds.
 export const POLL_INTERVAL_MS = 2500;
+// Store EULA key accepted per run; other flows use epicgames_tos/emporium/uefn.
+export const STORE_EULA_KEY = 'egstore';

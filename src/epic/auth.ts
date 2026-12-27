@@ -2,8 +2,8 @@ import type { KeyObject } from 'node:crypto';
 import { createPrivateKey, createPublicKey, generateKeyPair, hash, randomBytes, sign } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { promisify } from 'node:util';
-import { errorMessage, HttpError, httpError } from '../errors.ts';
-import { request, requestJson } from '../http.ts';
+import { errorMessage, HttpError, httpError, isChallengeResponse } from '../errors.ts';
+import { DEFAULT_RETRY_DELAYS, request, requestJson } from '../http.ts';
 import type { AccountProfile, AccountSession, ExchangeResponse, LoginOptions, LoginResult, TokenResponse } from '../types.ts';
 import { readAltCallback, startLoopback } from './callback.ts';
 import { ACCOUNT_BASE, ALT_REDIRECT_URI, API_UA, CLIENT_ID, CLIENT_SECRET, EXCHANGE_URL, LOGIN_TIMEOUT_MS, SCOPES, TOKEN_TIMEOUT_MS, TOKEN_URL } from './constants.ts';
@@ -12,6 +12,23 @@ const AUTH_ERROR_MARKERS = ['invalid_grant', 'invalid_refresh_token', 'invalid_t
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 const basicAuth = Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
 const generateKeyPairAsync = promisify(generateKeyPair);
+
+/**
+ * Endpoints and retry policy used by an auth flow; tests override them with a local server.
+ */
+interface AuthEndpoints {
+  tokenUrl: string;
+  exchangeUrl: string;
+  accountBase: string;
+  retryDelays: number[];
+}
+
+const DEFAULT_ENDPOINTS: AuthEndpoints = {
+  tokenUrl: TOKEN_URL,
+  exchangeUrl: EXCHANGE_URL,
+  accountBase: ACCOUNT_BASE,
+  retryDelays: DEFAULT_RETRY_DELAYS
+};
 
 const dpopNonceFrom = (headers: IncomingHttpHeaders): string | undefined => {
   const header = headers['dpop-nonce'];
@@ -119,22 +136,28 @@ const tokenGrant = (data: TokenResponse & { access_token: string }, now: number)
   expiresAt: resolveExpiry(data.expires_at, data.expires_in, now)
 });
 
-const tokenRequest = async (params: Record<string, string>, privateKey: KeyObject, dpopNonce = ''): Promise<TokenResult> => {
+// DPoP nonce reuse is scoped to the login chain (EAS -> exchange_code); refresh starts nonce-less.
+const tokenRequest = async (
+  endpoints: AuthEndpoints,
+  params: Record<string, string>,
+  privateKey: KeyObject,
+  dpopNonce = ''
+): Promise<TokenResult> => {
   const body = new URLSearchParams(params).toString();
   let nonce = dpopNonce;
   for (let attempt = 0; ; attempt += 1) {
-    const response = await request(TOKEN_URL, {
+    const response = await request(endpoints.tokenUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Accept': 'application/json',
         'User-Agent': API_UA,
-        'DPoP': createDpopProof(privateKey, 'POST', TOKEN_URL, nonce || undefined),
+        'DPoP': createDpopProof(privateKey, 'POST', endpoints.tokenUrl, nonce || undefined),
         'Authorization': `Basic ${basicAuth}`
       },
       body,
-      retryDelays: [],
-      timeoutMs: TOKEN_TIMEOUT_MS
+      timeoutMs: TOKEN_TIMEOUT_MS,
+      retryDelays: endpoints.retryDelays
     });
     const nextNonce = dpopNonceFrom(response.headers);
     const data = parseTokenResponse(response.text);
@@ -142,7 +165,21 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
       return { grant: tokenGrant(data, Date.now()), nonce: nextNonce || nonce };
     }
 
-    const code = data?.errorCode || data?.error || '';
+    if (isChallengeResponse(response)) {
+      throw httpError(response, 'Token request');
+    }
+
+    if (data === undefined) {
+      throw new HttpError(
+        `Token request failed (HTTP ${response.status}): unexpected non-JSON response; a proxy, firewall, or anti-bot challenge may be blocking Epic`,
+        response.status,
+        '',
+        response.text,
+        response.headers
+      );
+    }
+
+    const code = (data.errorCode || data.error || '').toLowerCase();
     const canRetryDpop = code === 'use_dpop_nonce' || code === 'invalid_dpop_proof' || Boolean(nextNonce);
     if (attempt === 0 && canRetryDpop) {
       nonce = nextNonce ?? '';
@@ -153,8 +190,10 @@ const tokenRequest = async (params: Record<string, string>, privateKey: KeyObjec
   }
 };
 
-const exchangeCode = async (easAccessToken: string): Promise<string> => {
-  const exchange = await requestJson<ExchangeResponse>(`${EXCHANGE_URL}?consumingClientId=${encodeURIComponent(CLIENT_ID)}`, {
+const exchangeCode = async (endpoints: AuthEndpoints, easAccessToken: string): Promise<string> => {
+  const url = new URL(endpoints.exchangeUrl);
+  url.searchParams.set('consumingClientId', CLIENT_ID);
+  const exchange = await requestJson<ExchangeResponse>(url.toString(), {
     headers: { 'Authorization': `Bearer ${easAccessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA }
   });
   if (exchange.consumingClientId && exchange.consumingClientId !== CLIENT_ID) {
@@ -188,14 +227,7 @@ const buildSession = (
   };
 };
 
-/**
- * Run the SISU PKCE login flow and return a new EG1 account session.
- * The authorize URL is only printed; no browser is opened automatically.
- *
- * @param options - Login configuration such as alternative login, locale, and timeout.
- * @returns The Epic account id and new session.
- */
-export const login = async (options: LoginOptions = {}): Promise<LoginResult> => {
+const loginWith = async (endpoints: AuthEndpoints, options: LoginOptions = {}): Promise<LoginResult> => {
   const {
     altLogin = false,
     locale = 'en-US',
@@ -224,6 +256,7 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
   authorizeUrl.searchParams.set('state', state);
   authorizeUrl.searchParams.set('lang', locale);
   authorizeUrl.searchParams.set('prompt', 'select_account');
+  // Account switching is done by the launcher with prompt=login plus https://www.epicgames.com/id/api/logout?logout_hint=<accountId>&redirect_uri=<authorize URL>.
   print('Open this URL in your browser to sign in to Epic Games:');
   print(authorizeUrl.toString());
   print(altLogin ? 'After signing in, paste the full callback URL from your browser address bar:' : 'Waiting for authorization...');
@@ -231,9 +264,21 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
     ? await listener.wait.finally(() => listener.close())
     : await readAltCallback(stdin, redirectUri, state, print, timeoutMs);
 
-  const eas = await tokenRequest({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, token_type: 'eas' }, privateKey);
-  const exchange = await exchangeCode(eas.grant.accessToken);
-  const { grant } = await tokenRequest({ grant_type: 'exchange_code', exchange_code: exchange, token_type: 'eg1' }, privateKey, eas.nonce);
+  // token_type=eas is the launcher browser flow; the EG1 token comes from exchanging its code.
+  // Device-code flows exist for headless multi-account login but need a client with different permissions.
+  // Exchange codes can be PKCE-bound (codeChallenge/codeChallengeMethod on /oauth/exchange plus code_verifier here); not enabled because the risk is unverified.
+  const eas = await tokenRequest(
+    endpoints,
+    { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, token_type: 'eas' },
+    privateKey
+  );
+  const exchange = await exchangeCode(endpoints, eas.grant.accessToken);
+  const { grant } = await tokenRequest(
+    endpoints,
+    { grant_type: 'exchange_code', exchange_code: exchange, token_type: 'eg1' },
+    privateKey,
+    eas.nonce
+  );
   if (eas.grant.accountId && grant.accountId && eas.grant.accountId !== grant.accountId) {
     throw new Error('EAS and EG1 account ids do not match');
   }
@@ -242,21 +287,17 @@ export const login = async (options: LoginOptions = {}): Promise<LoginResult> =>
     throw new Error('EG1 token response is missing required fields');
   }
 
-  const profile = await requestJson<AccountProfile>(`${ACCOUNT_BASE}/account/api/public/account/${encodeURIComponent(grant.accountId)}`, { headers: { 'Authorization': `Bearer ${grant.accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } }).catch(() => undefined);
+  const profile = await requestJson<AccountProfile>(
+    `${endpoints.accountBase}/account/api/public/account/${encodeURIComponent(grant.accountId)}`,
+    { headers: { 'Authorization': `Bearer ${grant.accessToken}`, 'Accept': 'application/json', 'User-Agent': API_UA } }
+  ).catch(() => undefined);
   return {
     accountId: grant.accountId,
     session: buildSession(grant, eas.grant.displayName, profile, locale, pem)
   };
 };
 
-/**
- * Rotate the EG1 refresh token and return an updated session preserving profile and DPoP key.
- *
- * @param session - Existing stored account session.
- * @returns Updated session with rotated tokens.
- * @throws {AuthExpiredError} When the refresh token is empty, expired, or revoked.
- */
-export const refresh = async (session: AccountSession): Promise<AccountSession> => {
+const refreshWith = async (endpoints: AuthEndpoints, session: AccountSession): Promise<AccountSession> => {
   if (!session.refreshToken) {
     throw new AuthExpiredError('Refresh token is empty');
   }
@@ -265,6 +306,7 @@ export const refresh = async (session: AccountSession): Promise<AccountSession> 
   let grant: TokenGrant;
   try {
     ({ grant } = await tokenRequest(
+      endpoints,
       { grant_type: 'refresh_token', refresh_token: session.refreshToken, token_type: 'eg1' },
       privateKey
     ));
@@ -284,17 +326,54 @@ export const refresh = async (session: AccountSession): Promise<AccountSession> 
   };
 };
 
+const ensureFreshWith = async (endpoints: AuthEndpoints, session: AccountSession): Promise<AccountSession> => {
+  const expiresAt = Date.parse(session.expiresAt);
+  if (session.accessToken && !Number.isNaN(expiresAt) && expiresAt - REFRESH_MARGIN_MS > Date.now()) {
+    return session;
+  }
+
+  return refreshWith(endpoints, session);
+};
+
+/**
+ * Create an auth flow bound to the given endpoints and retry policy.
+ *
+ * @param overrides Endpoint or retry overrides; defaults target production endpoints.
+ * @returns Login, refresh, and ensureFresh operations for one auth client instance.
+ */
+export const createAuth = (overrides: Partial<AuthEndpoints> = {}) => {
+  const endpoints: AuthEndpoints = { ...DEFAULT_ENDPOINTS, ...overrides };
+  return {
+    login: (options: LoginOptions = {}) => loginWith(endpoints, options),
+    refresh: (session: AccountSession) => refreshWith(endpoints, session),
+    ensureFresh: (session: AccountSession) => ensureFreshWith(endpoints, session)
+  };
+};
+
+const defaultAuth = createAuth();
+
+/**
+ * Run the SISU PKCE login flow and return a new EG1 account session.
+ * The authorize URL is only printed; no browser is opened automatically.
+ *
+ * @param options - Login configuration such as alternative login, locale, and timeout.
+ * @returns The Epic account id and new session.
+ */
+export const login = (options: LoginOptions = {}): Promise<LoginResult> => defaultAuth.login(options);
+
+/**
+ * Rotate the EG1 refresh token and return an updated session preserving profile and DPoP key.
+ *
+ * @param session - Existing stored account session.
+ * @returns Updated session with rotated tokens.
+ * @throws {AuthExpiredError} When the refresh token is empty or no longer valid.
+ */
+export const refresh = (session: AccountSession): Promise<AccountSession> => defaultAuth.refresh(session);
+
 /**
  * Refresh the session when its access token is missing or expires within the margin.
  *
  * @param session - Current account session.
  * @returns The same session when still fresh, otherwise a refreshed session.
  */
-export const ensureFresh = async (session: AccountSession): Promise<AccountSession> => {
-  const expiresAt = Date.parse(session.expiresAt);
-  if (session.accessToken && !Number.isNaN(expiresAt) && expiresAt - REFRESH_MARGIN_MS > Date.now()) {
-    return session;
-  }
-
-  return refresh(session);
-};
+export const ensureFresh = (session: AccountSession): Promise<AccountSession> => defaultAuth.ensureFresh(session);

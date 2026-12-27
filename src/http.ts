@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders, IncomingMessage, RequestOptions as NodeReques
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { HttpError, httpError } from './errors.ts';
+import { HttpError, httpError, isChallengeResponse } from './errors.ts';
 import type { HttpResponse, RequestOptions } from './types.ts';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -73,6 +73,18 @@ const sendRequest = (target: URL, method: string, options: RequestOptions, timeo
 const sleepWithSignal = (ms: number, signal?: AbortSignal): Promise<void> =>
   sleep(ms, undefined, signal ? { signal } : undefined);
 
+/**
+ * Compute the wait requested by a `Retry-After` header in milliseconds.
+ *
+ * @param headers - Response headers.
+ * @param now - Current time in milliseconds.
+ * @returns Milliseconds to wait, or `undefined` when the header is missing or invalid.
+ */
+export const retryAfterMs = (headers: IncomingHttpHeaders, now = Date.now()): number | undefined => {
+  const until = parseRetryAfter(headers, now);
+  return until === undefined ? undefined : Math.max(0, until - now);
+};
+
 const retryDelayFor = (response: HttpResponse, delay: number): number => {
   if (!RETRY_AFTER_STATUSES.has(response.status)) {
     return delay;
@@ -110,7 +122,7 @@ export const request = async (url: string, options: RequestOptions = {}): Promis
     const delay = delays[attempt];
     try {
       const response = await sendRequest(target, method, options, timeoutMs);
-      if (!isRetryableStatus(response.status) || delay === undefined) {
+      if (!isRetryableStatus(response.status) || delay === undefined || isChallengeResponse(response)) {
         return response;
       }
 

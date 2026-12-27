@@ -47,6 +47,7 @@ export const parseCallbackUrl = (raw: string, expectedState: string, redirectUri
     throw new Error('The callback URL must start with http:// or https://');
   }
 
+  // The launcher retries [::1] when IPv4 loopback is unavailable.
   if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
     throw new Error('The callback URL must point to a loopback address');
   }

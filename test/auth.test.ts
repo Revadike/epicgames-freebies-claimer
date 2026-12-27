@@ -117,6 +117,7 @@ describe('parseCallbackUrl', () => {
     assert.throws(() => parse('not a url'), /not a valid URL/);
     assert.throws(() => parse(`ftp://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`), /must start with http/);
     assert.throws(() => parse(`http://example.com${REDIRECT_PATH}?code=x&state=${state}`), /loopback/);
+    assert.throws(() => parse(`http://[::1]:34112${REDIRECT_PATH}?code=x&state=${state}`), /loopback/);
     assert.throws(() => parse(`http://127.0.0.1:34112/wrong?code=x&state=${state}`), /path must be \/launcher\/authorized/);
     assert.throws(() => parse(`http://127.0.0.1:4000${REDIRECT_PATH}?code=x&state=${state}`), /must use port 34112/);
     assert.throws(() => parse(`http://127.0.0.1${REDIRECT_PATH}?code=x&state=${state}`), /must use port 34112/);

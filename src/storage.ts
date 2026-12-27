@@ -45,7 +45,8 @@ export const getPackageVersion = async (): Promise<string> =>
  *   "checkForUpdates": true,
  *   "webhookUrl": null,
  *   "webhookFormat": "json",
- *   "notifyIfNoUnclaimedFreebies": false
+ *   "notifyIfNoUnclaimedFreebies": false,
+ *   "acceptEulas": false
  * }
  * ```
  */
@@ -55,7 +56,8 @@ export const DEFAULT_CONFIG: Config = {
   checkForUpdates: true,
   webhookUrl: null,
   webhookFormat: 'json',
-  notifyIfNoUnclaimedFreebies: false
+  notifyIfNoUnclaimedFreebies: false,
+  acceptEulas: false
 };
 
 /**
