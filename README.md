@@ -55,46 +55,94 @@ npm start -- --help
 ```
 
 ## FAQ
-### Why should I use this?
+<details>
+<summary>Why should I use this?</summary>
+
 This is for the truly lazy, you know who you are. ;)
 Also, this is a good alternative, in case you don't like using Epic's client or website (and I don't blame you).
 
-### Why should I even bother claiming these free games?
+</details>
+
+<details>
+<summary>Why should I even bother claiming these free games?</summary>
+
 To which I will say, why not? Most of these games are actually outstanding games! Even if you don't like Epic and their shenanigans, you will be pleased to know that Epic actually funds all the free copies that are given away:  ["But we actually found it was more economical to pay developers [a lump sum] to distribute their game free for two weeks..."](https://arstechnica.com/gaming/2019/03/epic-ceo-youre-going-to-see-lower-prices-on-epic-games-store/)
 
-### How do I log in again?
+</details>
+
+<details>
+<summary>How do I log in again?</summary>
+
 Run it with `--login`. It runs the PKCE flow and prints an authorize URL. You can visit it in a browser and complete the login.
 
-### How do I log in on a VPS or via SSH?
+</details>
+
+<details>
+<summary>How do I log in on a VPS or via SSH?</summary>
+
 Pass `--alt-login` to skip the listener and paste the full redirected callback URL (`http://127.0.0.1.../launcher/authorized?code=...&state=...`) instead.
 
-### Where are accounts stored?
+</details>
+
+<details>
+<summary>Where are accounts stored?</summary>
+
 In `data/accounts.json`, keyed by `accountId` with `email`, `displayName`, `country`, and `locale` metadata.
 
-### What about EULA agreements?
+</details>
+
+<details>
+<summary>What about EULA agreements?</summary>
+
 With `acceptEulas` enabled (disabled by default), each claim run checks for a pending Epic Games Store EULA (`egstore`) right before purchasing and accepts it only if pending. Leave it disabled to handle EULAs manually in the launcher or on the website.
 
-### How are tokens handled?
+</details>
+
+<details>
+<summary>How are tokens handled?</summary>
+
 Refresh tokens rotate on every refresh and persist immediately. The DPoP key stays stable for the refresh token lifetime. Token requests retry transient network, 429, and 5xx failures. Stored tokens, keys, full ids, and emails are never logged or leave your machine.
 
-### How do I get notifications?
+</details>
+
+<details>
+<summary>How do I get notifications?</summary>
+
 Configure a HTTP webhook:
 - `json` POSTs `{"text": "Title\nBody"}`
 - `text` POSTs the body with a `Title` header.
 
 Works with Slack, Discord, ntfy, generic receivers, or a self-hosted Apprise API endpoint.
 
-### How does the update check work?
+</details>
+
+<details>
+<summary>How does the update check work?</summary>
+
 Checks GitHub Releases once on startup and only logs a notice. Disable with `"checkForUpdates": false` or `--no-update-check`.
 
-### Where are logs written?
+</details>
+
+<details>
+<summary>Where are logs written?</summary>
+
 Console output plus daily files in `data/logs/` (`YYYYMMDD.log`, gitignored), formatted `YYYY-MM-DD HH:mm:ss | LEVEL | message`.
 
-### How do I run it with Docker?
+</details>
+
+<details>
+<summary>How do I run it with Docker?</summary>
+
 See [docs/docker.md](docs/docker.md) for the persisted container setup. The [Docker](https://docs.docker.com/get-docker/) image uses `node:26-alpine`.
 
-### Can I run it with GitHub Actions?
+</details>
+
+<details>
+<summary>Can I run it with GitHub Actions?</summary>
+
 See [docs/github-actions.md](docs/github-actions.md) for the reusable workflow in [.github/workflows/claim.yml](.github/workflows/claim.yml), secrets, and token rotation details.
+
+</details>
 
 ## Acknowledgements
 Thanks to the following projects for their research into Epic's APIs and endpoints:
